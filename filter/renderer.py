@@ -7,17 +7,16 @@ from pose3d import fade, span
 OVAL=np.array([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109])
 
 def pitch_visibility(pitch, absolute_pitch=None):
-    """Full ink until a narrow, asymmetric terminal transition.
-    Negative pitch is upward. Absolute pose is a conservative cross-check.
-    Empirical limits compensate for the imperfect weak-perspective model.
-    """
+    """An upward tilt hides the brow. Looking down exposes the forehead."""
     if not np.isfinite(pitch):return 0.
     a=abs(pitch)
     if absolute_pitch is not None:
         if not np.isfinite(absolute_pitch):return 0.
         a=max(a,abs(absolute_pitch))
-    down=1-fade(pitch,8.,22.)
-    return fade(a,48.+14.*down,56.+14.*down)
+    down = 1 - fade(pitch, 8., 22.)
+    # Canonical pitch is unsigned and can spike relative to calibration.
+    # On a nod the fitted surface determines which pixels face the camera.
+    return down + (1 - down) * fade(a, 48., 56.)
 
 def projection(decal, ref, points, fit, absolute=None, perspective=True):
     if decal is None or fit is None or points is None:
@@ -28,10 +27,16 @@ def projection(decal, ref, points, fit, absolute=None, perspective=True):
     nx, ny, nz = -rotation[2]
     yaw = math.degrees(math.atan2(nx, -nz))
     pitch = math.degrees(math.atan2(ny, math.hypot(nx, nz)))
-    visibility = fade(abs(yaw), 72, 85) * fade(error, .055, .13)
+    visibility = fade(error, .055, .13)
     visibility *= pitch_visibility(pitch, absolute[1] if absolute is not None else None)
+    side = fade(abs(yaw), 72, 85)
     if absolute is not None:
-        visibility *= fade(absolute[0], 76, 89)
+        side *= fade(absolute[0], 76, 89)
+    # Yaw is ill-conditioned when looking straight down. Blend into the
+    # total deflection of the head normal, which stays stable at the pole.
+    nod = 1 - fade(pitch, 25., 48.)
+    turn = math.degrees(math.atan2(math.hypot(nx, ny), -nz))
+    visibility *= (1 - nod) * side + nod * fade(turn, 78., 90.)
     if not perspective:
         # Constant-size mode still needs to disappear on the far temple.
         facing = -(np.r_[decal.slope, -1.] @ decal.axes @ rotation)[2]
@@ -101,6 +106,15 @@ def composite(frame, prop, surface, projected, opacity, points, skin_blend=True,
     map_x, map_y, facing = maps
     overlay = cv2.remap(prop, map_x, map_y, cv2.INTER_LINEAR,
                         borderMode=cv2.BORDER_CONSTANT)
+    if skin_blend:
+        # Slight pigment diffusion in camera pixels. Filter premultiplied color
+        # and alpha together so translucent edges don't acquire a dark fringe.
+        # A ray with no front-facing intersection cannot contribute pigment
+        # to its neighbors, even if the clamped quadratic yields a valid UV.
+        overlay[facing <= 0.] = 0.
+        unit = np.linalg.norm(projected.basis) / math.sqrt(2)
+        sigma = min(1.1, .46 + .0012 * unit)
+        overlay = cv2.GaussianBlur(overlay, (5, 5), sigma, borderType=cv2.BORDER_CONSTANT)
     # Approximate a short exposure along the observed travel. Blur the
     # premultiplied pigment and alpha together before silhouette clipping.
     if skin_blend and motion is not None:
@@ -131,11 +145,14 @@ def composite(frame, prop, surface, projected, opacity, points, skin_blend=True,
     pigment = overlay[:, :, :3]
     alpha = ink[:, :, None]
     if skin_blend:
-        # Surface reflections lighten dark pigment in bright highlights.
-        light = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
-        highlight = np.clip((light - 190.) / 65., 0., 1.)[:, :, None]
-        out = skin * (1. + .68 * strength * (pigment - alpha) * (1. - .7 * highlight))
+        # Pigment lies below the reflective skin surface. Attenuate the
+        # underlying color more than fine pores, camera grain and highlights.
+        base = cv2.GaussianBlur(skin, (5, 5), 1.)
+        light = cv2.cvtColor(base, cv2.COLOR_BGR2GRAY)
+        highlight = np.clip((light - 165.) / 90., 0., 1.)[:, :, None]
+        diffuse = .60 * base + .40 * skin
+        out = skin + diffuse * (.66 * strength * (pigment - alpha) * (1. - .75 * highlight))
     else:
         out = skin * (1. - strength * alpha) + pigment * (255. * strength)
-    roi[:] = np.clip(out, 0, 255).astype(np.uint8)
+    roi[:] = np.rint(np.clip(out, 0, 255)).astype(np.uint8)
     return float((ink * visible).sum() / total)

@@ -1,26 +1,20 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.0.1 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.1-Windows.zip?download=1)**
+**[Download ChessKingTattoo 6.0.2 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.2-Windows.zip?download=1)**
 
 **[Download the 6.0.0 physical tattoo and stencil kit (ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.0-Physical.zip?download=1)**
 
-**All four designs are in the Windows ZIP.** In Filter Controls, choose a **King design** and click **Save settings**. The physical kit is optional.
-
-| Original | Engraved | Weathered | Stencil |
-| :---: | :---: | :---: | :---: |
-| <img src="filter/art/King-Original.png" height="96" alt="Original red king"> | <img src="filter/art/King-Engraved.png" height="96" alt="Engraved red king"> | <img src="filter/art/King-Weathered.png" height="96" alt="Weathered red king"> | <img src="filter/art/King-Stencil.png" height="96" alt="Solid red king"> |
-
-The filter follows a curved forehead surface and checks placement against skin details as you move. Version 6.0.1 requires four consistent frontal samples, keeps the correction through brief texture misses and fades the ink near the end of a prolonged recovery. If tracking becomes unreliable, the filter clears the ink.
+The live filter starts with the **original red king**. Version 6.0.2 follows the visible forehead through deeper downward glances. It damps small tracking errors, softens the ink edges and lets more skin detail show through. Older designs are still available under **King design**.
 
 ### Live filter
 
-1. Extract the Windows ZIP and open the folder containing `app.py`. Install Python 3.12 x64 if needed. To reuse custom settings, copy your previous preset into the new folder as `settings_v6.0.1.json` before launch.
-2. Close the old filter. In that folder, type `cmd` in the File Explorer address bar and press Enter. Run `py -3.12 Start_ChessKingTattoo_v6.0.1.py`. Accept your existing Chess Potter environment if prompted or allow local setup. Keep Smart App Control enabled.
-3. Keep your Chess Potter Live Camera source in OBS. Check **Track skin texture**, **Curved forehead tracking** and **Skin ink blend**. Set the placement, face forward, then turn slowly each way and nod. Pause briefly at each angle.
-4. Watch for **Skin locked** and the view count. **Pose only** means the filter is relying on the face model while skin detail is unreliable. To compare with the previous positioning method, toggle **Track skin texture**.
+1. Extract the Windows ZIP and open the folder containing `app.py`. Install Python 3.12 x64 if needed. To reuse custom settings, copy your previous preset into the new folder as `settings_v6.0.2.json` before launch.
+2. Close the old filter. In that folder, type `cmd` in the File Explorer address bar and press Enter. Run `py -3.12 Start_ChessKingTattoo_v6.0.2.py`. Accept your existing Chess Potter environment if prompted or allow local setup. Keep Smart App Control enabled.
+3. Keep your Chess Potter Live Camera source in OBS. Check **Track skin texture**, **Curved forehead tracking** and **Skin ink blend**. Choose **Original** if you copied an older preset. Set the placement and click **Calibrate forehead**. Hold still facing forward, then slowly look down to your usual reading angle and back up. Pause briefly along the way. Repeat while turning each way.
+4. Watch for **Skin locked** and the view count. **Pose only** means the filter is relying on the face model while skin detail is unreliable. **Recovering with skin** means that image motion and forehead texture are helping cover a brief detection gap. The ink clears when tracking evidence runs out.
 5. **Save settings** stores placement and design. **Save skin profile** optionally saves small grayscale skin patches in `%USERPROFILE%\.ChessKingTattoo\forehead.npz`. To reuse them, restore the placement and select **Load skin profile**. **Calibrate forehead** starts fresh in memory.
 
-The ZIP includes the Python filter, model, artwork and native OBS plugin source. See [setup instructions](filter/README.txt) for a first-time plugin build or browser feed. 27 automated tests passed on Linux. Live Windows webcam and OBS testing is pending.
+The ZIP includes the Python filter, model, artwork and native OBS plugin source. See [setup instructions](filter/README.txt) for a first-time plugin build or browser feed. [34 automated tests passed on Linux](filter/PACKAGING_TESTS.txt). Live Windows webcam and OBS testing is pending.
 
 ### Physical king
 

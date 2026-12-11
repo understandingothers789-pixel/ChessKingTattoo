@@ -22,9 +22,10 @@ class SkinTest(unittest.TestCase):
                               np.eye(2), np.zeros((4, 3)), np.zeros((4, 3)), np.ones(1))
         self.t = 0.
 
-    def frame(self, yaw=0, roll=0, error=(0., 0.), blank=False, learn=True):
+    def frame(self, yaw=0, roll=0, error=(0., 0.), blank=False, learn=True,
+              down=0., recovering=False):
         self.t += 1/60
-        rotation = cv2.Rodrigues(np.radians([0., yaw, roll]))[0]
+        rotation = cv2.Rodrigues(np.radians([-down, yaw, roll]))[0]
         basis = DENSITY * rotation[:, :2]
         transform = rotation[:2, :2].T
         matrix = np.column_stack((transform, self.center - transform @ self.center))
@@ -33,7 +34,31 @@ class SkinTest(unittest.TestCase):
             plane[:] = 130
         frame = cv2.cvtColor(plane, cv2.COLOR_GRAY2BGR)
         pose = Projection(self.center + error, basis, np.zeros((4, 2)), np.zeros((4, 2)))
-        return self.tracker.refine(frame, self.patch, pose, rotation, self.t, learn)
+        return self.tracker.refine(frame, self.patch, pose, rotation, self.t, learn, recovering)
+
+    def test_recovery_uses_frozen_skin_and_rejects_blank_frame(self):
+        for _ in range(6):
+            self.frame()
+        anchor = self.tracker.guard
+        for i in range(25):
+            self.frame(error=(1., -1.), recovering=True)
+            self.assertTrue(self.tracker.confirmed)
+            self.assertIs(self.tracker.guard, anchor)
+        self.frame(blank=True, recovering=True)
+        self.assertFalse(self.tracker.confirmed)
+        self.assertEqual(len(self.tracker.views), 1)
+
+    def test_downward_views_round_trip(self):
+        for down in (0., 14., 28., 42., 56.):
+            for _ in range(6):
+                self.frame(down=down)
+        self.assertIn((0, 4), self.tracker.views)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'down.npz'
+            self.tracker.save(path)
+            self.tracker.load(self.location, path)
+            self.frame(down=56.)
+            self.assertEqual(self.tracker.status, 'Skin locked')
 
     def test_rotated_skin_corrects_drift_without_learning_from_recovery(self):
         for _ in range(5):

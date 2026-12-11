@@ -10,24 +10,34 @@ class Adaptive:
     """Smooth inference noise in coordinates aligned with measured motion."""
 
     MAX_GAP = .18
+    MAX_VERIFIED_GAP = .80
 
     def __init__(self):
         self.reset()
 
     def reset(self):
         self.old = self.gray = self.t = self.last_detection = None
+        self.skin_confirmed = None
+
+    def recovery_deadline(self):
+        if self.last_detection is None:
+            return -math.inf
+        deadline = self.last_detection + self.MAX_GAP
+        if self.skin_confirmed is not None:
+            deadline = max(deadline, self.skin_confirmed + .12)
+        return min(deadline, self.last_detection + self.MAX_VERIFIED_GAP)
 
     def recovery_visibility(self, timestamp):
         """Keep short losses opaque, then fade while motion is still verified."""
         if self.last_detection is None:
             return 0.
-        return fade(timestamp - self.last_detection, .080, self.MAX_GAP)
+        end = self.recovery_deadline()
+        return fade(timestamp, end - .10, end)
 
     def update(self, points, t, strength, gray, width, height):
-        # Only a genuine detection renews the deadline. Every recovered frame
-        # still needs forward/backward image evidence across the upper face.
-        if points is None and (self.last_detection is None or
-                               t - self.last_detection > self.MAX_GAP):
+        # Only a genuine detection restarts the hard time limit. Every recovered
+        # frame still needs forward/backward motion across the upper face.
+        if points is None and t > self.recovery_deadline():
             self.reset()
             return None
         predicted = None
@@ -40,24 +50,32 @@ class Adaptive:
             filtered = predicted
         else:
             self.last_detection = t
+            self.skin_confirmed = None
             filtered = points
             if predicted is not None and predicted.shape == points.shape:
                 delta = points - predicted
                 error = np.linalg.norm(delta[FLOW_ANCHORS, :2], axis=1)
-                relative = np.percentile(error, 75) / max(span(points), 1.)
+                unit = max(span(points), 1.)
+                relative = np.percentile(error, 75) / unit
                 # Blend small discrepancies over several frames. Large changes
                 # follow fresh landmarks immediately, including reacquisition.
                 confidence = np.clip((.085 - relative) / .05, 0., 1.)
-                tau = .22 * math.sqrt(strength)
+                # Only increase damping when the measured motion and fresh
+                # landmarks agree closely. Image motion is applied immediately.
+                travel = predicted[FLOW_ANCHORS, :2] - self.old[FLOW_ANCHORS, :2]
+                quiet = fade(np.median(np.linalg.norm(travel, axis=1)) / unit, .001, .009)
+                tau = (.22 + .22 * quiet * fade(relative, .012, .034)) * math.sqrt(strength)
                 weight = confidence * math.exp(-(t - self.t) / tau)
                 filtered = points - weight * delta
             elif (self.old is not None and self.old.shape == points.shape and
                   strength > 0 and 0 < t - self.t <= .1):
-                # Low-texture frames can lack reliable flow. Smooth only
-                # subpixel drift here, never extrapolate an unmeasured pose.
+                # Low-texture frames can lack reliable flow. Dampen small
+                # detector fluctuations, releasing quickly on a real move.
                 delta = points - self.old
                 error = np.median(np.linalg.norm(delta[FLOW_ANCHORS, :2], axis=1))
-                weight = min(.8, 2*strength) * max(0., 1. - error / 3.)
+                unit = max(span(points), 60.)
+                weight = math.exp(-(t - self.t) / (.13 * math.sqrt(strength)))
+                weight *= fade(error / unit, .009, .027)
                 filtered = points - weight * delta
         self.old, self.t, self.gray = filtered, t, gray
         return filtered
@@ -154,7 +172,7 @@ def motion_bridge(old_gray, new_gray, points, w, h, anchors=None):
     aligned = np.linalg.norm(dst - src - shift, axis=1) < .25
     if aligned.mean() >= .85 and _supported(src, aligned, upper, min_area):
         out = points.copy()
-        if np.linalg.norm(shift) >= .08:
+        if np.linalg.norm(shift) >= .012:
             out[:, :2] += shift / ratio
         return out
     rigid = _head_motion(anchors3d, dst, ratio, upper, points, min_area)

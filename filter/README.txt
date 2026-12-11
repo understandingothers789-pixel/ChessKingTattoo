@@ -1,16 +1,16 @@
-CHESSKINGTATTOO 6.0.1 FOR WINDOWS X64
+CHESSKINGTATTOO 6.0.2 FOR WINDOWS X64
 
 START WITH AN EXISTING NATIVE OBS SOURCE
 Keep Windows Smart App Control enabled. Close the previous filter and any
 other app using the webcam. Keep your Chess Potter Live Camera source in OBS.
 Extract the whole ZIP. Open the folder containing app.py in File Explorer.
 To keep custom settings, copy your old preset into the new folder under the
-name settings_v6.0.1.json before launching. The included preset uses Original.
+name settings_v6.0.2.json before launching. The included preset uses Original.
 
 Type cmd in the Explorer address bar and press Enter. Run this command even
 if double-clicking Python files opens an editor.
 
-   py -3.12 Start_ChessKingTattoo_v6.0.1.py
+   py -3.12 Start_ChessKingTattoo_v6.0.2.py
 
 The launcher can reuse your existing installation or set up dependencies
 with Python 3.12 x64. If you already use the older Downloads environment,
@@ -24,10 +24,11 @@ All four transparent PNGs are in art. Choose a design in Filter Controls.
 You can skip the physical tattoo kit for the live filter.
 
 SKIN TRACKING
-Choose Original, Engraved, Weathered or Stencil in King design. Adjust placement
+Choose Original in King design for the classic red king. Adjust placement
 before calibration. Turn on Curved forehead tracking, Track skin texture and
-Skin ink blend. Face forward, then slowly turn both ways and nod. Pause briefly
-at each angle. Skin locked means the camera details agree. Pose only means the
+Skin ink blend. Click Calibrate forehead and face forward until the king
+appears. Slowly look down to your usual reading angle and back up, pausing
+partway and at the bottom. Turn both ways and pause again. Skin locked means the camera details agree. Pose only means the
 filter is using the face model until it can match the skin again. Soft front
 lighting and a clear view of the forehead help. Use Calibrate forehead to start
 fresh. Moving the tattoo center also starts a new set of skin views.
@@ -38,22 +39,24 @@ Load skin profile after restoring the same placement. Delete the saved profile
 at %USERPROFILE%\.ChessKingTattoo\forehead.npz to remove it from disk.
 If you prefer to keep the patches in memory only, skip Save skin profile.
 
-WHAT CHANGED IN 6.0.1
-The first skin view needs four consistent frames. A brief texture mismatch
-keeps the correction attached to the moving face for 50 ms. Longer texture
-loss eases the correction back to the face model. This is separate from
-losing the face itself. With verified image motion after face detection
-drops, the ink starts fading at 80 ms and clears by 180 ms of camera time.
-If motion also fails, a brief hold of the whole frame lasts up to 45 ms.
-The filter can use a late result for a held frame. A long stall fades back
-in on return. Saving a skin profile uses a confirmation that keeps video
-running. Native OBS writes BGRA pixels directly into the shared buffer.
+WHAT CHANGED IN 6.0.2
+The curved surface stays visible through deeper nods. The filter learns
+additional downward views and corrects small tremors as you hold still.
+Skin ink blend uses softer edges and preserves more fine skin detail.
+
+During a face detection gap, verified upper-face motion can cover 180 ms.
+Recovering with skin means at least four patch matches agree against a
+fixed pre-gap reference. Continued matches and motion allow recovery for
+up to 800 ms total, including a final fade. When motion also fails, the
+entire previous frame can be held for up to 45 ms. The tattoo may still
+clear on a long downward glance if the camera loses the face.
 
 RECORDING CHECK
 Use your normal lighting, glasses and framing. Check the actual output FPS
 and camera resolution in the controls. Record 20 seconds in OBS at source
 resolution with the microphone on. Hold still for 3 seconds, turn slowly
-both ways, look down, tilt, glance quickly, then leave and re-enter the shot.
+both ways, look down for 3 seconds, tilt, glance quickly, then leave and
+re-enter the shot.
 Review frame by frame at 100%. Compare the cross and base to the same two
 nearby skin features on repeated passes through the same angle. Aim for
 under 2 pixels of displacement at 1080p on at least 95% of those comparisons.
@@ -67,7 +70,7 @@ includes source for the native plugin. A compiled DLL is not included.
 For a browser source without a build, run the following command and set
 the OBS Browser Source URL to http://127.0.0.1:8765/ at the camera resolution.
 
-   py -3.12 Start_ChessKingTattoo_v6.0.1.py --browser-feed --no-preview
+   py -3.12 Start_ChessKingTattoo_v6.0.2.py --browser-feed --no-preview
 
 Browser mode uses localhost JPEG. Native mode uses shared memory and sends
 video only. Use your existing microphone in OBS.
@@ -81,7 +84,7 @@ and Windows SDK 10.0.22621, Python 3.12 (or existing V4.6 virtual environment),
 and internet to fetch the OBS SDK dependencies. The script prints the template commit and SDK version.
 Verify the resulting plugin with your OBS installation.
 
-1. Extract the complete 6.0.1 ZIP to Downloads (or a permanent folder).
+1. Extract the complete 6.0.2 ZIP to Downloads (or a permanent folder).
 2. Open CMD in that folder. Run:
    py -3.12 native_obs\build_plugin.py
    The script clones the official template in native_obs/_build_template, copies

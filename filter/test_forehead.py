@@ -111,6 +111,39 @@ class ForeheadTest(unittest.TestCase):
         np.testing.assert_allclose(projected.basis.T @ projected.basis,
                                    np.eye(2) * 200**2, atol=.001)
 
+    def test_downward_glance_preserves_visible_ink_until_terminal_angle(self):
+        texture = filter_texture(self.asset, 90)
+        for yaw in (0, 35):
+            values = []
+            for down in range(40, 91, 2):
+                rotation = cv2.Rodrigues(np.radians([-float(down), 0., 0.]))[0]
+                face = (self.rotate(yaw) - self.pivot) @ rotation + self.pivot
+                pose, alpha, _ = projection(self.surface, self.face, face,
+                                             rigid_fit(self.face, face), (yaw, down))
+                frame = np.full((480, 640, 3), 180, np.uint8)
+                composite(frame, texture, self.surface, pose, alpha, face)
+                values.append(float((180-frame).sum()))
+            self.assertGreater(min(values[:18]), .45 * values[0])
+            self.assertLess(max(abs(np.diff(values))), .20 * values[0])
+            self.assertEqual(values[-1], 0.)
+        self.assertEqual(self.project(self.rotate(60, 0))[1], 0.)
+
+    def test_skin_blend_preserves_grain_and_softens_the_edge(self):
+        pose = self.project(self.face)[0]
+        # A uniform stripe isolates the ink blend from PNG details.
+        texture = np.zeros((90, 44, 4), np.float32)
+        texture[:, 10:34, 3] = 1.
+        frame = np.full((480, 640, 3), 140, np.uint8)
+        frame[:, 1::2] += 10
+        original = frame.copy()
+        composite(frame, texture, self.surface, pose, .85, self.face)
+        x, y = np.rint(pose.center).astype(int)
+        self.assertGreater(int(frame[y, x+1, 0])-int(frame[y, x, 0]), 6)
+        absorption = original[y, :, 0] - frame[y, :, 0]
+        self.assertGreater(absorption.max(), 50)
+        self.assertLess(np.abs(np.diff(absorption.astype(float))).max(), 50)
+        np.testing.assert_array_equal(frame[:80], original[:80])
+
     def test_speed_of_turn_between_inferences(self):
         # Isolate the rigid fit by supplying exact forward/backward flow.
         image = np.zeros((432, 768), np.uint8)

@@ -61,6 +61,31 @@ class MotionBridgeTest(unittest.TestCase):
         tracker.update(self.points, 0., .15, self.image, 480, 360)
         self.assertIsNone(tracker.update(None, .02, .15, np.zeros_like(self.image), 480, 360))
 
+    def test_extra_recovery_needs_continued_skin_and_expires(self):
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        for i in range(1, 21):
+            t = i * .04
+            self.assertIsNotNone(tracker.update(None, t, .15, self.image, 480, 360))
+            tracker.skin_confirmed = t
+            if t < .7:
+                self.assertAlmostEqual(tracker.recovery_visibility(t), 1.)
+                self.assertEqual(tracker.recovery_visibility(t + .18), 0.)
+        self.assertEqual(tracker.recovery_visibility(.8), 0.)
+        self.assertIsNone(tracker.update(None, .84, .15, self.image, 480, 360))
+
+    def test_low_texture_noise_damping_and_release(self):
+        image = np.zeros_like(self.image)
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, image, 480, 360)
+        for i in range(1, 11):
+            noisy = self.points + [(-1)**i, 0., 0.]
+            pose = tracker.update(noisy, i/60, .15, image, 480, 360)
+            self.assertLess(abs(pose[33, 0] - self.points[33, 0]), .3)
+        moved = self.points + [8., 0., 0.]
+        pose = tracker.update(moved, 11/60, .15, image, 480, 360)
+        np.testing.assert_allclose(pose, moved)
+
     def test_long_recovery_fades_before_tracking_expires(self):
         tracker = Adaptive()
         tracker.update(self.points, 0., .15, self.image, 480, 360)

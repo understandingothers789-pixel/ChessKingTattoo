@@ -559,7 +559,7 @@ def run():
                     small = cv2.resize(source_frame, old_gray.shape[::-1], interpolation=cv2.INTER_AREA)
                     new_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
                     h, w = source_frame.shape[:2]
-                    if frame_ts - filt.last_detection <= filt.MAX_GAP:
+                    if frame_ts <= filt.recovery_deadline():
                         points = motion_bridge(old_gray, new_gray, filtered, w, h)
                     if points is None:
                         matched_until = now + .25
@@ -581,8 +581,6 @@ def run():
                 fit = rigid_fit(reference, points)
                 projected, visibility, reason = projection(
                     mesh, reference, points, fit, angles, flags['mesh'].get())
-                if good_result[2] is None:
-                    visibility *= filt.recovery_visibility(frame_ts)
             if not enabled:
                 temporal.reset()
                 previous_center = None
@@ -599,12 +597,18 @@ def run():
             dt = now - previous_render
             previous_render = now
             if projected is not None:
+                recovering = good_result[2] is None
                 if flags['skin_tracking'].get() and flags['mesh'].get() and visibility > .15:
                     projected = skin.refine(source_frame, mesh, projected, fit[0], frame_ts,
-                                            learn=good_result[2] is not None and visibility > .85)
+                                            learn=not recovering and visibility > .85,
+                                            recovering=recovering)
+                    if recovering and skin.confirmed:
+                        filt.skin_confirmed = frame_ts
                     reason += f' | {skin.status} ({len(skin.views)} views)'
                 else:
                     skin.clear_motion()
+                if recovering:
+                    visibility *= filt.recovery_visibility(frame_ts)
                 motion = None
                 if previous_center is not None and 0 < frame_ts - previous_stamp < .075:
                     motion = projected.center - previous_center
@@ -619,8 +623,8 @@ def run():
                     coverage = composite(frame, texture, mesh, projected, opacity, points,
                                          flags['skin_blend'].get(), motion)
                 mode = 'Matched' if seq == good_result[0] else 'Flow'
-                if good_result[2] is None:
-                    mode = 'Recovering'
+                if recovering:
+                    mode = 'Recovering with skin' if skin.confirmed else 'Recovering'
                 reason += f' | {mode} | Visibility {alpha * coverage:.0%}'
             if flags['mirror'].get():frame=cv2.flip(frame,1)
             if bridge is not None:bridge.publish(frame)
