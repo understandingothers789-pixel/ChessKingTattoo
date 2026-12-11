@@ -1,0 +1,12 @@
+PASS: All Python source files compile; app.py --help executes.
+PASS: C11 protocol test compiled/run on Linux: header layout, invalid headers,
+      dimension and stride bounds, maximum frame size.
+PASS: Python header byte layout and bounds agree with C protocol.
+PASS: Tracking/rendering modules, requirements, model, preset and king asset
+      byte-identical to V4.9.
+PASS: Both V5.59 scene collections parse, internal names match, all 41 scenes
+      preserved, 34 Live King camera references retained with same source UUID.
+      No changes to unrelated sources, transforms, or audio.
+NOT TESTED: Windows compile/link against real libobs SDK, DLL load, Windows
+      shared-memory transport, webcam, OBS capture/recording, speed/latency.
+      No compiled DLL included; build/install and smoke-test steps required.

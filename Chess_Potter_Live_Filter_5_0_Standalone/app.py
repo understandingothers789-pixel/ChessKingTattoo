@@ -1,0 +1,429 @@
+"""Windows local webcam filter, latest-frame capture/inference, stable directional decal."""
+import argparse, sys, time, threading, urllib.request
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+import cv2
+import numpy as np
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    Image = ImageTk = None  # built-in Tk PPM fallback
+from geometry import load_prop
+from pose3d import absolute_angles, rigid_fit, span
+from motion import Adaptive, motion_bridge
+from settings import DEFAULT, RANGES, load, save, normalize, reset_one
+from renderer import make_decal, projection, Temporal, CoverageGuard, composite
+BASE=Path(__file__).resolve().parent
+MODEL=BASE/'face_landmarker.task'
+MODEL_URL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+WINDOW='Chess Potter - Clean Camera'
+
+def enable_dpi_awareness():
+    """Set physical-pixel coordinates before creating any Tk windows on Windows."""
+    if sys.platform != 'win32': return
+    import ctypes
+    try:
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError):
+        pass
+    try:
+        if ctypes.windll.shcore.SetProcessDpiAwareness(2) == 0:
+            return
+    except (AttributeError, OSError):
+        pass
+    try: ctypes.windll.user32.SetProcessDPIAware()
+    except (AttributeError, OSError): pass
+
+
+def preview_limit(root):
+    """Fit the preview inside the desktop work area, leaving room for window chrome.
+    Capture and tracking still operate on the original full-resolution frames.
+    """
+    w,h=root.winfo_screenwidth(),root.winfo_screenheight()
+    if sys.platform=='win32':
+        try:
+            import ctypes
+            from ctypes import wintypes
+            rect=wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030,0,ctypes.byref(rect),0):
+                w,h=rect.right-rect.left,rect.bottom-rect.top
+        except (AttributeError,OSError):
+            pass
+    return max(1,w-48),max(1,h-96)
+
+
+def preview_frame(frame,limit):
+    """Full field of view, no crop, no stretching, no added pixels or bars."""
+    h,w=frame.shape[:2]
+    max_w,max_h=limit
+    if w<=max_w and h<=max_h:return frame
+    # Exact source aspect ratio when practical (e.g. 1920x1080 -> 1600x900).
+    from math import gcd
+    g=gcd(w,h); aw,ah=w//g,h//g
+    units=min(g,max_w//aw,max_h//ah)
+    if units>=1:
+        size=(aw*units,ah*units)
+    else:
+        scale=min(max_w/w,max_h/h)
+        size=(max(1,round(w*scale)),max(1,round(h*scale)))
+    return cv2.resize(frame,size,interpolation=cv2.INTER_AREA)
+
+
+class CleanPreview:
+    """A fixed-size Tk client containing nothing except the complete camera image.
+
+    Avoid HighGUI's separate image and host-window sizing (especially on Windows
+    with DPI scaling). No toolbars, resize handles, padding, or letterboxing.
+    The video is fitted to the work area before sizing the window, never cropped.
+    """
+    def __init__(self, root, close):
+        # 1280x720 is larger than the Shorts camera panel and keeps display
+        # overhead low. The original capture stays 1920x1080; no FOV is lost.
+        mw,mh=preview_limit(root)
+        self.limit=(min(mw,1280),min(mh,720))
+        self.window=tk.Toplevel(root)
+        self.window.withdraw()
+        self.window.title(WINDOW)
+        self.window.resizable(False,False)
+        self.window.protocol('WM_DELETE_WINDOW',close)
+        self.window.bind('<Escape>',lambda _event:close())
+        self.canvas=tk.Canvas(self.window,bd=0,highlightthickness=0,relief='flat',bg='black')
+        self.canvas.place(x=0,y=0,relwidth=1,relheight=1)
+        self.item=self.canvas.create_image(0,0,anchor='nw')
+        self.photo=None
+        self.size=None
+
+    def show(self,frame):
+        view=preview_frame(frame,self.limit)
+        h,w=view.shape[:2]
+        rgb=cv2.cvtColor(view,cv2.COLOR_BGR2RGB)
+        if ImageTk is not None:
+            image=Image.fromarray(rgb)
+        else:
+            data=f'P6\n{w} {h}\n255\n'.encode('ascii')+rgb.tobytes()
+        if self.size!=(w,h):
+            first=self.size is None
+            self.size=(w,h)
+            # Clear any previous size lock before applying a changed camera mode.
+            self.window.minsize(1,1)
+            self.window.maxsize(max(self.limit[0],w),max(self.limit[1],h))
+            self.window.geometry(f'{w}x{h}'+('+20+20' if first else ''))
+            self.window.minsize(w,h)
+            self.window.maxsize(w,h)
+            self.photo=(ImageTk.PhotoImage(image,master=self.window) if ImageTk is not None
+                        else tk.PhotoImage(master=self.window,data=data,format='PPM'))
+            self.canvas.itemconfigure(self.item,image=self.photo)
+            if first: self.window.deiconify()
+            self.window.update_idletasks()
+        else:
+            if ImageTk is not None: self.photo.paste(image)
+            else: self.photo.configure(data=data,format='PPM')
+
+    def destroy(self):
+        try: self.window.destroy()
+        except tk.TclError: pass
+
+
+
+# OBS receives the processed frame directly, not pixels from a desktop window.
+# Loopback only; no third-party service or additional Python dependency.
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit, parse_qs
+
+OBS_PORT=8765
+OBS_URL=f'http://127.0.0.1:{OBS_PORT}/'
+CAMERA_PAGE=b'''<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+canvas{display:block;width:100%;height:100%;object-fit:contain}
+</style></head><body><canvas id="video" width="1920" height="1080"></canvas><script>
+const c=document.getElementById('video'), ctx=c.getContext('2d');
+let seq='0', last=0;
+async function pump(){
+  try {
+    const r=await fetch('/frame?after='+encodeURIComponent(seq),{cache:'no-store',signal:AbortSignal.timeout(2500)});
+    if(r.status===200){
+      const bitmap=await createImageBitmap(await r.blob());
+      if(c.width!==bitmap.width||c.height!==bitmap.height){c.width=bitmap.width;c.height=bitmap.height;}
+      ctx.drawImage(bitmap,0,0);bitmap.close();seq=r.headers.get('X-Frame-Id')||'0';last=performance.now();
+    } else if(r.status!==204) { throw Error('camera unavailable'); }
+    if(performance.now()-last>2200)ctx.clearRect(0,0,c.width,c.height);
+    setTimeout(pump,r.status===204?20:0);
+  } catch(e){seq='0';if(performance.now()-last>2200)ctx.clearRect(0,0,c.width,c.height);setTimeout(pump,350);}
+}
+pump();
+</script></body></html>'''
+
+class LocalCameraFeed:
+    """Single latest-frame encoder and loopback HTTP server; bounded buffering."""
+    def __init__(self,port=OBS_PORT):
+        self.cv=threading.Condition();self.pending=None;self.jpeg=None;self.closed=False;self.last_request=0.
+        feed=self
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version='HTTP/1.1'
+            def log_message(self,*args):pass
+            def reply(self,status,data=b'',kind='text/plain',seq=None):
+                self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('Cross-Origin-Resource-Policy','same-origin');self.send_header('X-Content-Type-Options','nosniff')
+                if seq is not None:self.send_header('X-Frame-Id',str(seq))
+                self.end_headers()
+                if data:self.wfile.write(data)
+            def do_GET(self):
+                try:
+                    host=self.headers.get('Host','')
+                    if host not in (f'127.0.0.1:{feed.port}',f'localhost:{feed.port}') or self.headers.get('Sec-Fetch-Site')=='cross-site':
+                        self.reply(403);return
+                    u=urlsplit(self.path)
+                    if u.path=='/':self.reply(200,CAMERA_PAGE,'text/html; charset=utf-8');return
+                    if u.path!='/frame':self.reply(404);return
+                    try:after=int(parse_qs(u.query).get('after',['0'])[0])
+                    except ValueError:after=0
+                    with feed.cv:
+                        feed.last_request=time.monotonic();feed.cv.notify_all()
+                        feed.cv.wait_for(lambda:feed.closed or (feed.jpeg is not None and feed.jpeg[0]!=after and time.monotonic()-feed.jpeg[2]<2),timeout=.8)
+                        item=feed.jpeg
+                        valid=not feed.closed and item is not None and item[0]!=after and time.monotonic()-item[2]<2
+                    if valid:self.reply(200,item[1],'image/jpeg',item[0])
+                    else:self.reply(204)
+                except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError,TimeoutError):pass
+        self.server=ThreadingHTTPServer(('127.0.0.1',port),Handler);self.server.daemon_threads=True;self.port=self.server.server_address[1]
+        self.http=threading.Thread(target=self.server.serve_forever,kwargs={'poll_interval':.1},daemon=True);self.http.start()
+        self.encoder=threading.Thread(target=self.encode,daemon=True);self.encoder.start()
+    def publish(self,frame):
+        with self.cv:
+            if self.closed:return
+            self.pending=(time.monotonic_ns(),frame,time.monotonic());self.cv.notify_all()
+    def encode(self):
+        last=None
+        while True:
+            with self.cv:
+                self.cv.wait_for(lambda:self.closed or (self.pending is not None and self.pending[0]!=last and time.monotonic()-self.last_request<3),timeout=.5)
+                if self.closed:return
+                if self.pending is None or self.pending[0]==last or time.monotonic()-self.last_request>=3:continue
+                seq,frame,stamp=self.pending;last=seq
+            ok,buf=cv2.imencode('.jpg',frame,[cv2.IMWRITE_JPEG_QUALITY,92])
+            if ok:
+                with self.cv:
+                    self.jpeg=(seq,buf.tobytes(),stamp);self.cv.notify_all()
+    def close(self):
+        with self.cv:self.closed=True;self.pending=None;self.jpeg=None;self.cv.notify_all()
+        self.server.shutdown();self.server.server_close();self.encoder.join(timeout=1)
+
+
+class Pipeline:
+    """Two bounded latest-value mailboxes. No backlog, no GUI work on workers."""
+    def __init__(self,args):
+        self.args=args;self.stop=threading.Event();self.lock=threading.Lock();self.wake=threading.Event();self.frame=None;self.result=None;self.error=None;self.count=0;self.inferred=0;self.threads=[]
+    def fail(self,e):
+        with self.lock:self.error=str(e)
+        self.stop.set();self.wake.set()
+    def start(self):
+        for fn in (self.capture,self.infer):
+            t=threading.Thread(target=fn,daemon=True);t.start();self.threads.append(t)
+    def close(self):
+        self.stop.set();self.wake.set()
+        for t in self.threads:t.join(timeout=2)
+    def snapshot(self):
+        with self.lock:return self.frame,self.result,self.error,self.inferred
+    def capture(self):
+        a=self.args;cap=None
+        try:
+            cap=cv2.VideoCapture(a.camera,cv2.CAP_DSHOW if sys.platform=='win32' else cv2.CAP_ANY)
+            if not cap.isOpened():
+                cap.release();cap=cv2.VideoCapture(a.camera)
+            if not cap.isOpened():raise RuntimeError('Camera unavailable. Close other camera apps or try --camera 1.')
+            cap.set(cv2.CAP_PROP_FOURCC,cv2.VideoWriter_fourcc(*'MJPG'))
+            for k,v in [(cv2.CAP_PROP_FRAME_WIDTH,a.width),(cv2.CAP_PROP_FRAME_HEIGHT,a.height),(cv2.CAP_PROP_FPS,a.fps)]:cap.set(k,v)
+            while not self.stop.is_set():
+                ok,img=cap.read()
+                if not ok:raise RuntimeError('Camera stopped returning frames.')
+                now=time.monotonic();self.count+=1
+                with self.lock:self.frame=(self.count,now,img)
+                self.wake.set()
+        except Exception as e:self.fail(e)
+        finally:
+            if cap is not None:cap.release()
+    def infer(self):
+        try:
+            import mediapipe as mp
+            a=self.args; opt=mp.tasks.vision.FaceLandmarkerOptions(base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL)),running_mode=mp.tasks.vision.RunningMode.VIDEO,num_faces=1,min_face_detection_confidence=.5,min_face_presence_confidence=.5,min_tracking_confidence=.5,output_facial_transformation_matrixes=True)
+            last=0;stamp=-1;due=0.
+            with mp.tasks.vision.FaceLandmarker.create_from_options(opt) as tracker:
+                while not self.stop.is_set():
+                    delay=due-time.monotonic()
+                    if delay>0 and self.stop.wait(delay):break
+                    with self.lock:packet=self.frame
+                    if packet is None or packet[0]==last:
+                        self.wake.wait(.01);self.wake.clear();continue
+                    seq,ts,frame=packet;last=seq;start=time.monotonic();due=start+1/a.tracking_fps
+                    h,w=frame.shape[:2];tw=min(w,a.tracking_width)
+                    small=cv2.resize(frame,(tw,max(1,round(h*tw/w))),interpolation=cv2.INTER_AREA)
+                    rgb=cv2.cvtColor(small,cv2.COLOR_BGR2RGB);gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY)
+                    stamp=max(stamp+1,int(ts*1000))
+                    r=tracker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb),stamp)
+                    points=np.asarray([(p.x*w,p.y*h,p.z*w) for p in r.face_landmarks[0]],float) if r.face_landmarks else None
+                    if points is not None and (len(points)<468 or not np.isfinite(points).all()):points=None
+                    matrices=r.facial_transformation_matrixes;angles=absolute_angles(matrices[0]) if len(matrices) else None
+                    with self.lock:
+                        self.result=(seq,ts,points,angles,gray,(time.monotonic()-start)*1000,frame);self.inferred+=1
+        except Exception as e:self.fail(e)
+
+def run():
+    p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Render only AI-matched frames; lower FPS but no inter-frame flow approximation.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the V4.9 JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
+    if args.obs_bridge and args.browser_feed:p.error('Choose either native shared memory or browser fallback.')
+    args.obs_bridge=not args.browser_feed
+    if args.obs_bridge and sys.platform!='win32':p.error('OBS shared memory bridge requires Windows')
+    cv2.setNumThreads(args.opencv_threads)
+    if not MODEL.exists():
+        print('Downloading official Google MediaPipe face model...',flush=True);tmp=MODEL.with_suffix('.part');urllib.request.urlretrieve(MODEL_URL,tmp);tmp.replace(MODEL)
+    cfg,source=load(BASE)
+    enable_dpi_awareness()
+    root=tk.Tk();root.title('Chess Potter - Filter Controls');root.resizable(False,False)
+    panel=ttk.Frame(root,padding=14);panel.pack(fill='both',expand=True)
+    vals={k:tk.DoubleVar(value=cfg[k]) for k in RANGES};flags={k:tk.BooleanVar(value=cfg[k]) for k in ['enabled','mirror','skin_blend','mesh']}
+    status=tk.StringVar(value='Starting camera...');notice=tk.StringVar(value='Loaded '+source if source else 'Factory defaults (no saved preset yet)')
+    prop=None;prop_path=None;reference=None;samples=[];calibrating=True;mesh=None;adjusted=False;mesh_key=None;filt=Adaptive();last_result=-1;last_frame=-1;filtered=None;angles=None;last_good_time=0.;opacity=0.;alive=True;frame_count=tracking_count=0;period=time.monotonic();video_fps=tracking_fps=0.;previous_render=time.monotonic();reason='Calibrating';last_error=None;good_result=None;prev_capture=prev_inferred=0; temporal=Temporal();coverage_guard=CoverageGuard()
+    def close():
+        nonlocal alive;alive=False
+    root.protocol('WM_DELETE_WINDOW',close)
+    def use_prop(path):
+        nonlocal prop,prop_path,mesh_key
+        path=Path(path);path=path if path.is_absolute() else BASE/path
+        prop=load_prop(path);prop_path=path;mesh_key=None
+    try:use_prop(cfg['prop'])
+    except (ValueError,OSError):use_prop(DEFAULT['prop']);notice.set('Saved PNG unavailable; using original king.')
+    def choose():
+        path=filedialog.askopenfilename(filetypes=[('PNG image','*.png')]);
+        if path:
+            try:use_prop(path);notice.set('PNG changed (not saved).')
+            except (ValueError,OSError) as e:messagebox.showerror('PNG error',str(e))
+    def get_cfg():
+        try:propname=str(prop_path.relative_to(BASE))
+        except ValueError:propname=str(prop_path)
+        return normalize({**{k:v.get() for k,v in vals.items()},**{k:v.get() for k,v in flags.items()},'prop':propname})
+    def apply_cfg(d):
+        for k,v in {**vals,**flags}.items():v.set(d[k])
+        try:use_prop(d['prop'])
+        except (ValueError,OSError):use_prop(DEFAULT['prop']);return False
+        return True
+    def save_settings():
+        try:save(BASE,get_cfg());notice.set('Saved preset to settings_v46.json.')
+        except OSError as e:messagebox.showerror('Save failed',str(e))
+    def restore():
+        d,src=load(BASE)
+        if not src:notice.set('No saved preset found. Save settings first.');return
+        ok=apply_cfg(d);notice.set('Restored '+src+('' if ok else ' (original PNG substituted).'))
+    def reset():
+        apply_cfg(DEFAULT);notice.set('Factory defaults previewed. Saved preset is unchanged.')
+    def reset_setting(k):
+        value=reset_one(get_cfg(),k)[k]
+        if k in vals:vals[k].set(value)
+        elif k in flags:flags[k].set(value)
+        elif k=='prop':use_prop(value)
+        notice.set(f'Reset {k} only. Saved preset unchanged.')
+    def calibrate():
+        nonlocal reference,samples,calibrating,mesh_key,opacity,filtered,last_good_time
+        reference=None;samples=[];calibrating=True;mesh_key=None;opacity=0.;filtered=None;last_good_time=0.;filt.reset();temporal.reset();coverage_guard.reset();notice.set('Face camera straight and hold still.')
+    ttk.Label(panel,text='CHESS POTTER | LIVE KING V5.0',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
+    labels=['Horizontal offset','Vertical offset','King size','Opacity','Rotation offset','Smoothing']
+    for row,((k,(lo,hi)),label) in enumerate(zip(RANGES.items(),labels),1):
+        ttk.Label(panel,text=label).grid(row=row,column=0,sticky='w');ttk.Scale(panel,from_=lo,to=hi,variable=vals[k],length=190).grid(row=row,column=1,padx=8,pady=4)
+        value=tk.StringVar(value=f'{vals[k].get():.2f}');ttk.Label(panel,textvariable=value,width=7).grid(row=row,column=2);vals[k].trace_add('write',lambda *_a,k=k,d=value:d.set(f'{vals[k].get():.2f}'))
+        ttk.Button(panel,text='Reset',width=6,command=lambda k=k:reset_setting(k)).grid(row=row,column=3,padx=(3,0))
+    for row,(k,label) in enumerate([('enabled','Enable king'),('mirror','Mirror camera'),('mesh','Surface perspective'),('skin_blend','Skin ink blend')],7):
+        ttk.Checkbutton(panel,text=label,variable=flags[k]).grid(row=row,column=0,columnspan=3,sticky='w')
+        ttk.Button(panel,text='Reset',width=6,command=lambda k=k:reset_setting(k)).grid(row=row,column=3,padx=(3,0))
+    ttk.Button(panel,text='Choose PNG',command=choose).grid(row=11,column=0,columnspan=3,sticky='ew',padx=2,pady=4)
+    ttk.Button(panel,text='Reset',width=6,command=lambda:reset_setting('prop')).grid(row=11,column=3)
+    ttk.Button(panel,text='Save settings',command=save_settings).grid(row=12,column=0,columnspan=2,padx=2,pady=4,sticky='ew')
+    ttk.Button(panel,text='Load saved settings',command=restore).grid(row=12,column=2,columnspan=2,padx=2,pady=4,sticky='ew')
+    ttk.Button(panel,text='Reset all to defaults',command=reset).grid(row=13,column=0,columnspan=2,sticky='ew',padx=2)
+    ttk.Button(panel,text='Calibrate forehead',command=calibrate).grid(row=13,column=2,columnspan=2,sticky='ew',padx=2)
+    ttk.Label(panel,textvariable=notice,wraplength=490).grid(row=14,column=0,columnspan=4,sticky='w',pady=8)
+    ttk.Label(panel,textvariable=status,wraplength=490).grid(row=15,column=0,columnspan=4,sticky='w')
+    ttk.Label(panel,text=('OBS bridge active; add Chess Potter Live Camera in OBS.\n' if args.obs_bridge else 'OBS Browser Source: '+OBS_URL+' (minimize preview freely).\n')+'Save explicitly; Reset never overwrites a preset.',wraplength=490).grid(row=16,column=0,columnspan=4,sticky='w')
+    bridge=feed=None
+    try:
+        if args.obs_bridge:
+            from obs_bridge import Publisher
+            bridge=Publisher()
+            print('OBS native shared memory: BGRA, no JPEG, no HTTP server.',flush=True)
+        else:
+            feed=LocalCameraFeed()
+            print('OBS browser fallback:',OBS_URL,flush=True)
+    except Exception:
+        root.destroy();raise
+    preview=None if args.no_preview else CleanPreview(root,close)
+    pipe=Pipeline(args);pipe.start()
+    try:
+        while alive:
+            root.update_idletasks();root.update()
+            if not alive:break
+            packet,result,error,inferred=pipe.snapshot();now=time.monotonic();capture_seq=packet[0] if packet else 0
+            if error:raise RuntimeError(error)
+            if result is not None and result[0]!=last_result:
+                last_result,ts,raw,angles,gray,ms,matched=result;tracking_count+=1
+                if raw is None or angles is None or now-ts>.15:
+                    samples=[]
+                    # Keep recent valid landmarks for a short bounded hold; do not blink.
+                else:
+                    if calibrating:
+                        if max(angles)<17 and span(raw)>35:
+                            if samples and np.median(np.linalg.norm(raw[:468,:2]-samples[-1][:468,:2],axis=1))>max(2.,span(raw)*.025):samples=[]
+                            samples.append(raw.copy())
+                            if len(samples)>=7:
+                                reference=np.median(samples,axis=0);calibrating=False;mesh_key=None;notice.set('Calibrated. Settings can be saved separately.')
+                        else:samples=[]
+                    filtered=filt.update(raw,ts,vals['smoothing'].get());last_good_time=ts;good_result=result
+            if args.sync and result is not None:packet=(result[0],result[1],result[6])
+            if packet is None or packet[0]==last_frame:
+                time.sleep(.002);continue
+            last_frame,frame_ts,source_frame=packet;frame=source_frame.copy();h,w=frame.shape[:2];dt=min(.1,max(.001,now-previous_render));previous_render=now
+            points=None; angles=good_result[3] if good_result is not None else None;reason='Face camera straight to calibrate' if calibrating else 'Tracking lost / stale'
+            # A result may arrive from a frame newer than the GUI snapshot. Only use coherent frame ordering.
+            if not calibrating and filtered is not None and good_result is not None and good_result[0]<=last_frame and now-last_good_time<=.085 and frame_ts-last_good_time<=.075:
+                if good_result[0]==last_frame:points=filtered
+                else:
+                    # result tuple: seq, ts, points, angles, gray, ms, frame
+                    old_gray=good_result[4];small=cv2.resize(source_frame,(old_gray.shape[1],old_gray.shape[0]),interpolation=cv2.INTER_AREA);new_gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY)
+                    # Align the inferred raw landmarks to current frame; apply same motion to filtered landmarks.
+                    points=motion_bridge(old_gray,new_gray,filtered,w,h,anchors=good_result[2])
+                if points is None:points=filtered;reason='Recent landmarks (flow unavailable)'
+            q=None;visibility=None;edited=False
+            if points is not None and flags['enabled'].get():
+                x=vals['offset_x'].get()*(-1 if flags['mirror'].get() else 1);y=vals['offset_y'].get();size=vals['size'].get();angle=vals['angle'].get()*(-1 if flags['mirror'].get() else 1)
+                key=(x,y,size,angle,id(prop),flags['mesh'].get())
+                if key!=mesh_key:
+                    mesh=make_decal(reference,prop.shape,*key[:4]);mesh_key=key;edited=True
+                fit=rigid_fit(reference,points)
+                q,visibility,reason=projection(mesh,reference,points,fit,angles,flags['mesh'].get())
+                if q is None and reason.startswith(('Waiting','Invalid')):visibility=None
+            if not flags['enabled'].get() or calibrating:
+                temporal.reset();coverage_guard.reset()
+            else:
+                draw,alpha,maskpoints,maskangles=temporal.update(q,visibility,points,angles,now,dt,edited)
+                if draw is not None:
+                    # Use fresh silhouette if available, even when the last valid quad is held.
+                    coverage=composite(frame,prop,draw,alpha*vals['opacity'].get(),points if points is not None else maskpoints,angles if angles is not None else maskangles,flags['skin_blend'].get(),coverage_guard,dt)
+                    reason+=f' | Size {vals["size"].get():.2f} ({np.linalg.norm(draw[3]-draw[0]):.0f}px) | vis {alpha*coverage_guard.value:.0%} | estimated coverage {coverage:.0%}'
+            if flags['mirror'].get():frame=cv2.flip(frame,1)
+            if bridge is not None:bridge.publish(frame)
+            if feed is not None:feed.publish(frame)
+            if preview is not None and (preview.size is None or preview.window.state()=='normal'):
+                preview.show(frame)
+            frame_count+=1
+            if now-period>=1:
+                elapsed=now-period;video_fps=frame_count/elapsed;tracking_fps=(inferred-prev_inferred)/elapsed;camera_fps=(capture_seq-prev_capture)/elapsed;prev_capture=capture_seq;prev_inferred=inferred;frame_count=tracking_count=0;period=now
+                ms=result[5] if result is not None else 0.;age=(now-result[1])*1000 if result is not None else 0.
+                status.set(f'{w} × {h} camera | {video_fps:.1f} output FPS | {camera_fps:.1f} camera FPS\n{tracking_fps:.1f} tracking FPS\nAI {ms:.1f} ms | result age {age:.0f} ms | {reason}')
+    finally:
+        pipe.close()
+        if feed is not None:feed.close()
+        if bridge is not None:bridge.close()
+        if preview is not None:preview.destroy()
+        try:root.destroy()
+        except tk.TclError:pass
+
+if __name__=='__main__':
+    try:run()
+    except Exception as e:print(f'ERROR: {e}',file=sys.stderr);raise

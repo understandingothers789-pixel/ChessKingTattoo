@@ -1,0 +1,7 @@
+mediapipe==0.10.21
+numpy==1.26.4
+opencv-contrib-python==4.11.0.86
+# MediaPipe pulls in scipy via JAX; cap to the compatible NumPy 1.x stack.
+scipy>=1.12,<2
+jax==0.7.1
+jaxlib==0.7.1
