@@ -1,6 +1,7 @@
 """Windows local webcam filter, latest-frame capture/inference, stable directional decal."""
 import argparse, sys, time, threading, urllib.request
 from pathlib import Path
+from zipfile import BadZipFile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import cv2
@@ -14,6 +15,7 @@ from pose3d import absolute_angles, rigid_fit, span
 from motion import Adaptive, motion_bridge
 from settings import VERSION, PRESET, DEFAULT, RANGES, load, save, normalize, reset_one
 from forehead import make_decal
+from skin import PROFILE, SkinTracker
 from renderer import projection, Temporal, composite, filter_texture
 BASE=Path(__file__).resolve().parent
 MODEL=BASE/'face_landmarker.task'
@@ -336,11 +338,13 @@ def run():
     enable_dpi_awareness()
     root=tk.Tk();root.title(f'ChessKingTattoo {VERSION} - Filter Controls');root.resizable(False,False)
     panel=ttk.Frame(root,padding=14);panel.pack(fill='both',expand=True)
-    vals={k:tk.DoubleVar(value=cfg[k]) for k in RANGES};flags={k:tk.BooleanVar(value=cfg[k]) for k in ['enabled','mirror','skin_blend','mesh']}
+    vals={k:tk.DoubleVar(value=cfg[k]) for k in RANGES};flags={k:tk.BooleanVar(value=cfg[k]) for k in ['enabled','mirror','skin_blend','mesh','skin_tracking']}
     status=tk.StringVar(value='Starting camera...');notice=tk.StringVar(value='Loaded '+source if source else 'Factory defaults (no saved preset yet)')
     prop = prop_path = reference = mesh = mesh_key = texture = None
     samples = []
     calibrating = alive = True
+    skin = SkinTracker()
+    previous_center = previous_stamp = None
     filt = Adaptive()
     temporal = Temporal()
     filtered = good_result = None
@@ -353,14 +357,28 @@ def run():
     def close():
         nonlocal alive;alive=False
     root.protocol('WM_DELETE_WINDOW',close)
+    artwork = {'Original': BASE / DEFAULT['prop']}
+    for name in ('Engraved', 'Weathered', 'Stencil'):
+        artwork[name] = BASE / 'art' / f'King-{name}.png'
+    style = tk.StringVar(value='Original')
+
     def use_prop(path):
         nonlocal prop,prop_path,mesh_key
         path=Path(path);path=path if path.is_absolute() else BASE/path
         prop=load_prop(path);prop_path=path;mesh_key=None
+        style.set(next((name for name, file in artwork.items() if file == path), 'Custom PNG'))
+
+    def change_style(event):
+        try:
+            use_prop(artwork[style.get()])
+        except (ValueError, OSError) as error:
+            style.set(next((name for name, file in artwork.items() if file == prop_path), 'Custom PNG'))
+            messagebox.showerror('Artwork unavailable', str(error))
+
     try:use_prop(cfg['prop'])
     except (ValueError,OSError):use_prop(DEFAULT['prop']);notice.set('Saved PNG unavailable; using original king.')
     def choose():
-        path=filedialog.askopenfilename(filetypes=[('PNG image','*.png')]);
+        path=filedialog.askopenfilename(initialdir=str(BASE/'art'),filetypes=[('PNG image','*.png')]);
         if path:
             try:use_prop(path);notice.set('PNG changed (not saved).')
             except (ValueError,OSError) as e:messagebox.showerror('PNG error',str(e))
@@ -390,6 +408,9 @@ def run():
         notice.set(f'Reset {k} only. Saved preset unchanged.')
     def calibrate():
         nonlocal reference,samples,calibrating,mesh_key,filtered,last_good_time,good_result
+        nonlocal previous_center
+        skin.reset()
+        previous_center = None
         reference = mesh_key = good_result = filtered = None
         samples = []
         calibrating = True
@@ -397,6 +418,32 @@ def run():
         filt.reset()
         temporal.reset()
         notice.set('Face camera straight and hold still.')
+    def location():
+        sign = -1 if flags['mirror'].get() else 1
+        return (sign * vals['offset_x'].get(), vals['offset_y'].get())
+
+    def save_skin():
+        if skin.location != location() or not skin.views:
+            notice.set('Hold still facing the camera until a skin view is learned.')
+            return
+        if messagebox.askyesno('Save skin profile',
+                               f'Save small grayscale skin patches locally to {PROFILE}? '
+                               'This replaces the previous profile.'):
+            try:
+                skin.save()
+                notice.set('Saved skin profile. Save settings separately to restore placement.')
+            except (ValueError, OSError) as error:
+                messagebox.showerror('Save skin profile', str(error))
+
+    def load_skin():
+        try:
+            skin.load(location())
+            flags['skin_tracking'].set(True)
+            flags['mesh'].set(True)
+            notice.set(f'Loaded {len(skin.views)} skin views.')
+        except (ValueError, OSError, KeyError, BadZipFile, TypeError, EOFError) as error:
+            messagebox.showerror('Load skin profile', str(error))
+
     ttk.Label(panel,text=f'ChessKingTattoo {VERSION}',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
     labels=['Horizontal offset','Vertical offset','King size','Opacity','Rotation offset','Smoothing']
     for row,((k,(lo,hi)),label) in enumerate(zip(RANGES.items(),labels),1):
@@ -406,15 +453,22 @@ def run():
     for row,(k,label) in enumerate([('enabled','Enable king'),('mirror','Mirror camera'),('mesh','Curved forehead tracking'),('skin_blend','Skin ink blend')],7):
         ttk.Checkbutton(panel,text=label,variable=flags[k]).grid(row=row,column=0,columnspan=3,sticky='w')
         ttk.Button(panel,text='Reset',width=6,command=lambda k=k:reset_setting(k)).grid(row=row,column=3,padx=(3,0))
-    ttk.Button(panel,text='Choose PNG',command=choose).grid(row=11,column=0,columnspan=3,sticky='ew',padx=2,pady=4)
+    ttk.Label(panel, text='King design').grid(row=11, column=0, sticky='w')
+    styles = ttk.Combobox(panel, textvariable=style, values=list(artwork), state='readonly')
+    styles.grid(row=11, column=1, sticky='ew', padx=8)
+    styles.bind('<<ComboboxSelected>>', change_style)
+    ttk.Button(panel,text='Choose PNG',command=choose).grid(row=11,column=2,sticky='ew',padx=2,pady=4)
     ttk.Button(panel,text='Reset',width=6,command=lambda:reset_setting('prop')).grid(row=11,column=3)
     ttk.Button(panel,text='Save settings',command=save_settings).grid(row=12,column=0,columnspan=2,padx=2,pady=4,sticky='ew')
     ttk.Button(panel,text='Load saved settings',command=restore).grid(row=12,column=2,columnspan=2,padx=2,pady=4,sticky='ew')
     ttk.Button(panel,text='Reset all to defaults',command=reset).grid(row=13,column=0,columnspan=2,sticky='ew',padx=2)
     ttk.Button(panel,text='Calibrate forehead',command=calibrate).grid(row=13,column=2,columnspan=2,sticky='ew',padx=2)
-    ttk.Label(panel,textvariable=notice,wraplength=490).grid(row=14,column=0,columnspan=4,sticky='w',pady=8)
-    ttk.Label(panel,textvariable=status,wraplength=490).grid(row=15,column=0,columnspan=4,sticky='w')
-    ttk.Label(panel,text=('OBS bridge active; add Chess Potter Live Camera in OBS.\n' if args.obs_bridge else 'OBS Browser Source: '+OBS_URL+' (minimize preview freely).\n')+'Save explicitly; Reset never overwrites a preset.',wraplength=490).grid(row=16,column=0,columnspan=4,sticky='w')
+    ttk.Checkbutton(panel, text='Track skin texture', variable=flags['skin_tracking']).grid(row=14, column=0, sticky='w')
+    ttk.Button(panel, text='Save skin profile', command=save_skin).grid(row=14, column=1, sticky='ew')
+    ttk.Button(panel, text='Load skin profile', command=load_skin).grid(row=14, column=2, columnspan=2)
+    ttk.Label(panel,textvariable=notice,wraplength=490).grid(row=15,column=0,columnspan=4,sticky='w',pady=8)
+    ttk.Label(panel,textvariable=status,wraplength=490).grid(row=16,column=0,columnspan=4,sticky='w')
+    ttk.Label(panel,text=('OBS bridge active; add Chess Potter Live Camera in OBS.\n' if args.obs_bridge else 'OBS Browser Source: '+OBS_URL+' (minimize preview freely).\n')+'Save explicitly; Reset never overwrites a preset.',wraplength=490).grid(row=17,column=0,columnspan=4,sticky='w')
     bridge=feed=None
     try:
         if args.obs_bridge:
@@ -457,7 +511,7 @@ def run():
                                 filt.reset()
                                 calibrating = False
                                 mesh_key = None
-                                notice.set('Calibrated. Settings can be saved separately.')
+                                notice.set('Calibrated. Face forward, then slowly turn and nod to learn skin views.')
                         else:
                             samples = []
                     h, w = tracking_shape[:2]
@@ -492,16 +546,18 @@ def run():
                     if points is None:
                         matched_until = now + .25
                         if good_result[0] > last_frame:
-                            seq, source_frame = good_result[0], good_result[6]
+                            seq, frame_ts, source_frame = good_result[0], good_result[1], good_result[6]
                             points = filtered
                         reason = 'Waiting for frame-aligned tracking'
             last_frame = seq
             projected = None
             if points is not None:
                 direction = -1 if flags['mirror'].get() else 1
-                key = (direction * vals['offset_x'].get(), vals['offset_y'].get(),
-                       vals['size'].get(), direction * vals['angle'].get(), id(prop))
+                key = (*location(), vals['size'].get(), direction * vals['angle'].get(), id(prop))
+                if skin.location != key[:2]:
+                    skin.reset(key[:2])
                 if key != mesh_key:
+                    previous_center = None
                     mesh = make_decal(reference, prop.shape, *key[:4])
                     texture = filter_texture(prop, span(reference) * key[2])
                     mesh_key = key
@@ -510,6 +566,8 @@ def run():
                     mesh, reference, points, fit, angles, flags['mesh'].get())
             if not enabled:
                 temporal.reset()
+                previous_center = None
+                skin.clear_motion()
             elif projected is None and temporal.hold_frame(now):
                 continue
             frame = source_frame.copy()
@@ -517,9 +575,19 @@ def run():
             dt = now - previous_render
             previous_render = now
             if projected is not None:
+                if flags['skin_tracking'].get() and flags['mesh'].get() and visibility > .15:
+                    projected = skin.refine(source_frame, mesh, projected, fit[0], frame_ts,
+                                            learn=good_result[2] is not None and visibility > .85)
+                    reason += f' | {skin.status} ({len(skin.views)} views)'
+                else:
+                    skin.clear_motion()
+                motion = None
+                if previous_center is not None and 0 < frame_ts - previous_stamp < .075:
+                    motion = projected.center - previous_center
+                previous_center, previous_stamp = projected.center, frame_ts
                 alpha = temporal.update(visibility, now, dt)
                 coverage = composite(frame, texture, mesh, projected, alpha * vals['opacity'].get(),
-                                     points, flags['skin_blend'].get())
+                                     points, flags['skin_blend'].get(), motion)
                 mode = 'Matched' if seq == good_result[0] else 'Flow'
                 if good_result[2] is None:
                     mode = 'Recovering'

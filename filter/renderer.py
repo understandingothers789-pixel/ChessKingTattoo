@@ -80,7 +80,7 @@ def filter_texture(prop, target_height):
                       interpolation=cv2.INTER_AREA)
 
 
-def composite(frame, prop, surface, projected, opacity, points, skin_blend=True):
+def composite(frame, prop, surface, projected, opacity, points, skin_blend=True, motion=None):
     """Clip ink to the visible surface and preserve local skin luminance."""
     if projected is None or opacity <= .002 or points is None:
         return 0.
@@ -98,6 +98,18 @@ def composite(frame, prop, surface, projected, opacity, points, skin_blend=True)
     map_x, map_y, facing = maps
     overlay = cv2.remap(prop, map_x, map_y, cv2.INTER_LINEAR,
                         borderMode=cv2.BORDER_CONSTANT)
+    # Approximate a short exposure along the observed travel. Blur the
+    # premultiplied pigment and alpha together before silhouette clipping.
+    if skin_blend and motion is not None:
+        travel = np.linalg.norm(motion)
+        if 2 < travel < .18 * span(points):
+            dx, dy = motion * min(.16, 1.8 / travel)
+            transform = np.float32([[1, 0, dx], [0, 1, dy]])
+            shape = (overlay.shape[1], overlay.shape[0])
+            forward = cv2.warpAffine(overlay, transform, shape)
+            transform[:, 2] *= -1
+            backward = cv2.warpAffine(overlay, transform, shape)
+            overlay = .5 * overlay + .25 * (forward + backward)
     ink = overlay[:, :, 3]
     total = float(ink.sum())
     if total < 1e-6:
@@ -116,7 +128,10 @@ def composite(frame, prop, surface, projected, opacity, points, skin_blend=True)
     pigment = overlay[:, :, :3]
     alpha = ink[:, :, None]
     if skin_blend:
-        out = skin * (1. + .68 * strength * (pigment - alpha))
+        # Surface reflections lighten dark pigment in bright highlights.
+        light = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        highlight = np.clip((light - 190.) / 65., 0., 1.)[:, :, None]
+        out = skin * (1. + .68 * strength * (pigment - alpha) * (1. - .7 * highlight))
     else:
         out = skin * (1. - strength * alpha) + pigment * (255. * strength)
     roi[:] = np.clip(out, 0, 255).astype(np.uint8)

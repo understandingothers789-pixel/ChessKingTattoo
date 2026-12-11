@@ -43,6 +43,17 @@ class ForeheadTest(unittest.TestCase):
         return projection(self.surface, self.face, points,
                           rigid_fit(self.face, points), perspective=curved)
 
+    def test_all_designs_render_with_motion_and_highlights(self):
+        pose = self.project(self.face)[0]
+        folder = Path(__file__).parent
+        for name in ('Engraved', 'Weathered', 'Stencil'):
+            asset = load_prop(folder / 'art' / f'King-{name}.png')
+            frame = np.full((480, 640, 3), 212, np.uint8)
+            composite(frame, asset, self.surface, pose, .85, self.face,
+                      motion=np.array([8., -4.]))
+            self.assertGreater(np.count_nonzero(frame != 212), 100)
+            self.assertTrue(np.all(frame[:30] == 212))
+
     def test_skin_coordinates_on_turn_and_tilt(self):
         # Sample the mesh independently of the fitted patch, then ask which
         # texture coordinates the renderer paints on those same skin points.

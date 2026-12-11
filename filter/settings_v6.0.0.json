@@ -1,0 +1,14 @@
+{
+  "offset_x": -0.43,
+  "offset_y": 0.26363636363636367,
+  "size": 0.4492045454545455,
+  "opacity": 0.85,
+  "angle": 0.0,
+  "smoothing": 0.15,
+  "enabled": true,
+  "mirror": false,
+  "skin_blend": true,
+  "prop": "Chess_Potter_Red_King_Scar.png",
+  "mesh": true,
+  "skin_tracking": true
+}

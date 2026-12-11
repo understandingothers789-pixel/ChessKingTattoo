@@ -1,7 +1,7 @@
-Double-click Start_ChessKingTattoo_v5.0.5.py with Python 3.12 to start.
+Double-click Start_ChessKingTattoo_v6.0.0.py with Python 3.12 to start.
 Keep Smart App Control enabled.
 
-CHESS POTTER LIVE FILTER 5.0.5 — NATIVE CAMERA DEVELOPMENT BUILD
+CHESS POTTER LIVE FILTER 6.0.0 — NATIVE CAMERA DEVELOPMENT BUILD
 Windows x64; target OBS Studio 33.x (installed, non-portable by default).
 
 IMPORTANT: This package contains complete Python application and C source code
@@ -9,6 +9,21 @@ for the native OBS plugin. No compiled Windows DLL or digital signature is
 included. The Windows compile/install and live camera tests must be performed
 on Windows before relying on this version for recording. V4.9 / V5.58 remain
 fully usable as the fallback. Do not turn off Windows Smart App Control.
+
+SKIN TRACKING
+Choose Original, Engraved, Weathered or Stencil in King design. Adjust placement
+before calibration. Turn on Curved forehead tracking, Track skin texture and
+Skin ink blend. Face forward, then slowly turn both ways and nod. Pause briefly
+at each angle. Skin locked means the camera details agree. Pose only means the
+filter is using the face model until it can match the skin again. Soft front
+lighting and a clear view of the forehead help. Use Calibrate forehead to start
+fresh. Moving the tattoo center also starts a new set of skin views.
+
+Save settings stores the design and placement. Save skin profile separately
+stores small grayscale patches from around the tattoo on this computer. Use
+Load skin profile after restoring the same placement. Delete the saved profile
+at %USERPROFILE%\.ChessKingTattoo\forehead.npz to remove it from disk.
+If you prefer to keep the patches in memory only, skip Save skin profile.
 
 WHAT CHANGED
 - The filter aligns landmarks using measured image motion before smoothing.
@@ -31,11 +46,11 @@ WHAT CHANGED
   their own tracking results. An isolated loss can hold the whole picture
   for up to 45 ms. Sustained loss clears the tattoo.
 - For an existing V5 native OBS setup, extract into a separate folder, close
-  the old filter and run py -3.12 Start_ChessKingTattoo_v5.0.5.py. Keep your existing OBS source.
-  Copy your previous preset into the new folder as settings_v5.0.5.json if
+  the old filter and run py -3.12 Start_ChessKingTattoo_v6.0.0.py. Keep your existing OBS source.
+  Copy your previous preset into the new folder as settings_v6.0.0.json if
   you want to reuse a customized preset. Face forward and hold still until
   calibration finishes. Enable Curved forehead tracking in the controls.
-  To compare matched frames only, use py -3.12 Start_ChessKingTattoo_v5.0.5.py --sync.
+  To compare matched frames only, use py -3.12 Start_ChessKingTattoo_v6.0.0.py --sync.
 - --browser-feed selects the V4.9 localhost JPEG fallback instead of native mode.
 - --no-preview turns off the preview entirely; filter controls remain available.
 
@@ -49,7 +64,7 @@ and internet to fetch the OBS SDK dependencies. The template currently targets
 OBS SDK 31.1.1; that is the template's SDK, not a downgrade of your installed
 OBS. Actual compatibility with your OBS 33 installation must be verified.
 
-1. Extract the complete 5.0.5 ZIP to Downloads (or a permanent folder).
+1. Extract the complete 6.0.0 ZIP to Downloads (or a permanent folder).
 2. Open CMD in that folder. Run:
    py -3.12 native_obs\build_plugin.py
    The script clones the official template in native_obs/_build_template, copies
@@ -72,18 +87,18 @@ OBS. Actual compatibility with your OBS 33 installation must be verified.
 
 SECOND: LAUNCH
 Close other camera apps and direct camera sources (including OBS Normal). In
-CMD in the 5.0.5 folder, run:
-   py -3.12 Start_ChessKingTattoo_v5.0.5.py --no-preview
+CMD in the 6.0.0 folder, run:
+   py -3.12 Start_ChessKingTattoo_v6.0.0.py --no-preview
 The launcher asks before using a previous V4.6 environment or installing dependencies.
-Optional preview: py -3.12 Start_ChessKingTattoo_v5.0.5.py
-Manual command from 5.0.5 folder using the existing V4.6 environment:
+Optional preview: py -3.12 Start_ChessKingTattoo_v6.0.0.py
+Manual command from 6.0.0 folder using the existing V4.6 environment:
    "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" app.py --width 1920 --height 1080 --fps 60 --tracking-fps 60 --tracking-width 768 --no-preview
 No added dependency is needed for the native Python sender. Close the filter
 before switching to the Normal collection, so only one app opens the webcam.
 Face forward for calibration and save settings explicitly as before.
 
 THIRD: SMOKE TEST BEFORE RECORDING
-- For a webcam-free check, close the filter, then run from 5.0.5:
+- For a webcam-free check, close the filter, then run from 6.0.0:
   "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" native_obs\test_camera.py
 - Add the native source in OBS. Check red/green/blue/white corners and the moving
   yellow circle. Press Ctrl+C in the test and check the source clears promptly;
@@ -96,7 +111,7 @@ THIRD: SMOKE TEST BEFORE RECORDING
 
 ROLLBACK / FALLBACK
 Close the app and switch to OBS V5.58 Live King. Launch V4.9 as before, or run:
-   py -3.12 Start_ChessKingTattoo_v5.0.5.py --browser-feed --no-preview
+   py -3.12 Start_ChessKingTattoo_v6.0.0.py --browser-feed --no-preview
 That explicitly uses JPEG at quality 92 over localhost. Do not import V5.59
 Live King if the native source is unavailable. V5.59 Normal is independent.
 To uninstall the new plugin, close OBS and remove only the
