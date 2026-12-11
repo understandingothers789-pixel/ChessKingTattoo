@@ -13,7 +13,8 @@ from geometry import load_prop
 from pose3d import absolute_angles, rigid_fit, span
 from motion import Adaptive, motion_bridge
 from settings import DEFAULT, RANGES, load, save, normalize, reset_one
-from renderer import make_decal, projection, Temporal, CoverageGuard, composite
+from forehead import make_decal
+from renderer import projection, Temporal, composite, filter_texture
 BASE=Path(__file__).resolve().parent
 MODEL=BASE/'face_landmarker.task'
 MODEL_URL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
@@ -282,7 +283,17 @@ def run():
     panel=ttk.Frame(root,padding=14);panel.pack(fill='both',expand=True)
     vals={k:tk.DoubleVar(value=cfg[k]) for k in RANGES};flags={k:tk.BooleanVar(value=cfg[k]) for k in ['enabled','mirror','skin_blend','mesh']}
     status=tk.StringVar(value='Starting camera...');notice=tk.StringVar(value='Loaded '+source if source else 'Factory defaults (no saved preset yet)')
-    prop=None;prop_path=None;reference=None;samples=[];calibrating=True;mesh=None;adjusted=False;mesh_key=None;filt=Adaptive();last_result=-1;last_frame=-1;filtered=None;angles=None;last_good_time=0.;opacity=0.;alive=True;frame_count=tracking_count=0;period=time.monotonic();video_fps=tracking_fps=0.;previous_render=time.monotonic();reason='Calibrating';last_error=None;good_result=None;prev_capture=prev_inferred=0; temporal=Temporal();coverage_guard=CoverageGuard()
+    prop = prop_path = reference = mesh = mesh_key = texture = None
+    samples = []
+    calibrating = alive = True
+    filt = Adaptive()
+    temporal = Temporal()
+    filtered = good_result = None
+    last_result = last_frame = -1
+    last_good_time = 0.
+    frame_count = prev_capture = prev_inferred = 0
+    period = previous_render = time.monotonic()
+    matched_until = 0.
     def close():
         nonlocal alive;alive=False
     root.protocol('WM_DELETE_WINDOW',close)
@@ -322,15 +333,21 @@ def run():
         elif k=='prop':use_prop(value)
         notice.set(f'Reset {k} only. Saved preset unchanged.')
     def calibrate():
-        nonlocal reference,samples,calibrating,mesh_key,opacity,filtered,last_good_time
-        reference=None;samples=[];calibrating=True;mesh_key=None;opacity=0.;filtered=None;last_good_time=0.;filt.reset();temporal.reset();coverage_guard.reset();notice.set('Face camera straight and hold still.')
+        nonlocal reference,samples,calibrating,mesh_key,filtered,last_good_time,good_result
+        reference = mesh_key = good_result = filtered = None
+        samples = []
+        calibrating = True
+        last_good_time = 0.
+        filt.reset()
+        temporal.reset()
+        notice.set('Face camera straight and hold still.')
     ttk.Label(panel,text='CHESS POTTER | LIVE KING V5.0',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
     labels=['Horizontal offset','Vertical offset','King size','Opacity','Rotation offset','Smoothing']
     for row,((k,(lo,hi)),label) in enumerate(zip(RANGES.items(),labels),1):
         ttk.Label(panel,text=label).grid(row=row,column=0,sticky='w');ttk.Scale(panel,from_=lo,to=hi,variable=vals[k],length=190).grid(row=row,column=1,padx=8,pady=4)
         value=tk.StringVar(value=f'{vals[k].get():.2f}');ttk.Label(panel,textvariable=value,width=7).grid(row=row,column=2);vals[k].trace_add('write',lambda *_a,k=k,d=value:d.set(f'{vals[k].get():.2f}'))
         ttk.Button(panel,text='Reset',width=6,command=lambda k=k:reset_setting(k)).grid(row=row,column=3,padx=(3,0))
-    for row,(k,label) in enumerate([('enabled','Enable king'),('mirror','Mirror camera'),('mesh','Surface perspective'),('skin_blend','Skin ink blend')],7):
+    for row,(k,label) in enumerate([('enabled','Enable king'),('mirror','Mirror camera'),('mesh','Curved forehead tracking'),('skin_blend','Skin ink blend')],7):
         ttk.Checkbutton(panel,text=label,variable=flags[k]).grid(row=row,column=0,columnspan=3,sticky='w')
         ttk.Button(panel,text='Reset',width=6,command=lambda k=k:reset_setting(k)).grid(row=row,column=3,padx=(3,0))
     ttk.Button(panel,text='Choose PNG',command=choose).grid(row=11,column=0,columnspan=3,sticky='ew',padx=2,pady=4)
@@ -362,50 +379,84 @@ def run():
             packet,result,error,inferred=pipe.snapshot();now=time.monotonic();capture_seq=packet[0] if packet else 0
             if error:raise RuntimeError(error)
             if result is not None and result[0]!=last_result:
-                last_result,ts,raw,angles,gray,ms,matched=result;tracking_count+=1
+                last_result, ts, raw, angles, _, _, _ = result
                 if raw is None or angles is None or now-ts>.15:
                     samples=[]
-                    # Keep recent valid landmarks for a short bounded hold; do not blink.
+                    good_result=None
+                    filt.reset()
                 else:
                     if calibrating:
-                        if max(angles)<17 and span(raw)>35:
-                            if samples and np.median(np.linalg.norm(raw[:468,:2]-samples[-1][:468,:2],axis=1))>max(2.,span(raw)*.025):samples=[]
+                        if max(angles) < 12 and span(raw) > 35:
+                            # Bound total movement throughout the calibration window.
+                            if samples:
+                                delta = raw[:468, :2] - samples[0][:468, :2]
+                                if np.median(np.linalg.norm(delta, axis=1)) > max(2., span(raw)*.025):
+                                    samples = []
                             samples.append(raw.copy())
-                            if len(samples)>=7:
-                                reference=np.median(samples,axis=0);calibrating=False;mesh_key=None;notice.set('Calibrated. Settings can be saved separately.')
-                        else:samples=[]
+                            if len(samples) >= 7:
+                                reference = np.median(samples, axis=0)
+                                calibrating = False
+                                mesh_key = None
+                                notice.set('Calibrated. Settings can be saved separately.')
+                        else:
+                            samples = []
                     filtered=filt.update(raw,ts,vals['smoothing'].get());last_good_time=ts;good_result=result
-            if args.sync and result is not None:packet=(result[0],result[1],result[6])
-            if packet is None or packet[0]==last_frame:
-                time.sleep(.002);continue
-            last_frame,frame_ts,source_frame=packet;frame=source_frame.copy();h,w=frame.shape[:2];dt=min(.1,max(.001,now-previous_render));previous_render=now
-            points=None; angles=good_result[3] if good_result is not None else None;reason='Face camera straight to calibrate' if calibrating else 'Tracking lost / stale'
-            # A result may arrive from a frame newer than the GUI snapshot. Only use coherent frame ordering.
-            if not calibrating and filtered is not None and good_result is not None and good_result[0]<=last_frame and now-last_good_time<=.085 and frame_ts-last_good_time<=.075:
-                if good_result[0]==last_frame:points=filtered
-                else:
-                    # result tuple: seq, ts, points, angles, gray, ms, frame
-                    old_gray=good_result[4];small=cv2.resize(source_frame,(old_gray.shape[1],old_gray.shape[0]),interpolation=cv2.INTER_AREA);new_gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY)
-                    # Align the inferred raw landmarks to current frame; apply same motion to filtered landmarks.
-                    points=motion_bridge(old_gray,new_gray,filtered,w,h,anchors=good_result[2])
-                if points is None:points=filtered;reason='Recent landmarks (flow unavailable)'
-            q=None;visibility=None;edited=False
-            if points is not None and flags['enabled'].get():
-                x=vals['offset_x'].get()*(-1 if flags['mirror'].get() else 1);y=vals['offset_y'].get();size=vals['size'].get();angle=vals['angle'].get()*(-1 if flags['mirror'].get() else 1)
-                key=(x,y,size,angle,id(prop),flags['mesh'].get())
-                if key!=mesh_key:
-                    mesh=make_decal(reference,prop.shape,*key[:4]);mesh_key=key;edited=True
-                fit=rigid_fit(reference,points)
-                q,visibility,reason=projection(mesh,reference,points,fit,angles,flags['mesh'].get())
-                if q is None and reason.startswith(('Waiting','Invalid')):visibility=None
-            if not flags['enabled'].get() or calibrating:
-                temporal.reset();coverage_guard.reset()
-            else:
-                draw,alpha,maskpoints,maskangles=temporal.update(q,visibility,points,angles,now,dt,edited)
-                if draw is not None:
-                    # Use fresh silhouette if available, even when the last valid quad is held.
-                    coverage=composite(frame,prop,draw,alpha*vals['opacity'].get(),points if points is not None else maskpoints,angles if angles is not None else maskangles,flags['skin_blend'].get(),coverage_guard,dt)
-                    reason+=f' | Size {vals["size"].get():.2f} ({np.linalg.norm(draw[3]-draw[0]):.0f}px) | vis {alpha*coverage_guard.value:.0%} | estimated coverage {coverage:.0%}'
+            # After a rejected bridge, briefly present complete inference frames.
+            # Never rewind the stream to an already published sequence number.
+            if args.sync or now < matched_until:
+                packet = (result[0], result[1], result[6]) if result is not None else None
+            if packet is None or packet[0] <= last_frame:
+                time.sleep(.002)
+                continue
+            seq, frame_ts, source_frame = packet
+            points = None
+            angles = good_result[3] if good_result is not None else None
+            reason = 'Face camera straight to calibrate' if calibrating else 'Tracking lost / stale'
+            enabled = flags['enabled'].get() and not calibrating
+            if (enabled and good_result is not None and filtered is not None
+                    and now - last_good_time <= .085
+                    and 0 <= frame_ts - last_good_time <= .075):
+                if seq == good_result[0]:
+                    points = filtered
+                elif seq > good_result[0] and source_frame.shape == good_result[6].shape:
+                    old_gray = good_result[4]
+                    small = cv2.resize(source_frame, old_gray.shape[::-1], interpolation=cv2.INTER_AREA)
+                    new_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+                    h, w = source_frame.shape[:2]
+                    points = motion_bridge(old_gray, new_gray, filtered, w, h, anchors=good_result[2])
+                    if points is None:
+                        matched_until = now + .25
+                        if good_result[0] > last_frame:
+                            seq, source_frame = good_result[0], good_result[6]
+                            points = filtered
+                        reason = 'Waiting for frame-aligned tracking'
+            last_frame = seq
+            projected = None
+            if points is not None:
+                direction = -1 if flags['mirror'].get() else 1
+                key = (direction * vals['offset_x'].get(), vals['offset_y'].get(),
+                       vals['size'].get(), direction * vals['angle'].get(), id(prop))
+                if key != mesh_key:
+                    mesh = make_decal(reference, prop.shape, *key[:4])
+                    texture = filter_texture(prop, span(reference) * key[2])
+                    mesh_key = key
+                fit = rigid_fit(reference, points)
+                projected, visibility, reason = projection(
+                    mesh, reference, points, fit, angles, flags['mesh'].get())
+            if not enabled:
+                temporal.reset()
+            elif projected is None and temporal.hold_frame(now):
+                continue
+            frame = source_frame.copy()
+            h, w = frame.shape[:2]
+            dt = now - previous_render
+            previous_render = now
+            if projected is not None:
+                alpha = temporal.update(visibility, now, dt)
+                coverage = composite(frame, texture, mesh, projected, alpha * vals['opacity'].get(),
+                                     points, flags['skin_blend'].get())
+                mode = 'Matched' if seq == good_result[0] else 'Flow'
+                reason += f' | {mode} | Visibility {alpha * coverage:.0%}'
             if flags['mirror'].get():frame=cv2.flip(frame,1)
             if bridge is not None:bridge.publish(frame)
             if feed is not None:feed.publish(frame)
@@ -413,7 +464,7 @@ def run():
                 preview.show(frame)
             frame_count+=1
             if now-period>=1:
-                elapsed=now-period;video_fps=frame_count/elapsed;tracking_fps=(inferred-prev_inferred)/elapsed;camera_fps=(capture_seq-prev_capture)/elapsed;prev_capture=capture_seq;prev_inferred=inferred;frame_count=tracking_count=0;period=now
+                elapsed=now-period;video_fps=frame_count/elapsed;tracking_fps=(inferred-prev_inferred)/elapsed;camera_fps=(capture_seq-prev_capture)/elapsed;prev_capture=capture_seq;prev_inferred=inferred;frame_count=0;period=now
                 ms=result[5] if result is not None else 0.;age=(now-result[1])*1000 if result is not None else 0.
                 status.set(f'{w} × {h} camera | {video_fps:.1f} output FPS | {camera_fps:.1f} camera FPS\n{tracking_fps:.1f} tracking FPS\nAI {ms:.1f} ms | result age {age:.0f} ms | {reason}')
     finally:

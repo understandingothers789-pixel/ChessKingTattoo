@@ -15,7 +15,19 @@ WHAT CHANGED
   on contention. Receiver copies only a fresh frame, releases the mutex before
   sending to OBS, uses unbuffered async video, clears a stopped/stale image, and
   reconnects when the producer returns. Not zero-copy. No audio in the plugin.
-- Existing tracking, saved preset, red king and optional preview stay intact.
+- Curved forehead tracking fits a surface to your calibration and wraps the
+  red king around it. The far edge disappears as it turns away. The existing
+  mesh preference controls this option. The saved preset and native plugin
+  protocol remain compatible.
+- If motion is uncertain, the renderer briefly uses camera frames paired with
+  their own tracking results. An isolated loss can hold the whole picture
+  for up to 45 ms. Sustained loss clears the tattoo.
+- For an existing V5 native OBS setup, extract into a separate folder, close
+  the old filter and run Start_Filter.cmd. Keep your existing OBS source.
+  Copy your personal settings_v46.json into the new folder before launch if
+  you want to reuse a customized preset. Face forward and hold still until
+  calibration finishes. Enable Curved forehead tracking in the controls.
+  To compare matched frames only, use Start_Filter.cmd --sync.
 - --browser-feed selects the V4.9 localhost JPEG fallback instead of native mode.
 - --no-preview turns off the preview entirely; filter controls remain available.
 
