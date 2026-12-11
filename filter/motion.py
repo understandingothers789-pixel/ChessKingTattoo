@@ -7,17 +7,55 @@ from pose3d import span, STABLE, UPPER
 FLOW_ANCHORS = np.unique(np.r_[STABLE, UPPER])
 
 class Adaptive:
-    """Speed-adaptive low-pass: slow jitter suppressed, fast motion follows quickly."""
-    def __init__(self):self.old=None;self.t=None
-    def reset(self):self.old=None;self.t=None
-    def update(self,p,t,strength):
-        if self.old is None or self.t is None or t-self.t>.15 or strength<=0:
-            self.old=p.copy();self.t=t;return p.copy()
-        dt = max(.001, t - self.t)
-        delta = p[FLOW_ANCHORS, :2] - self.old[FLOW_ANCHORS, :2]
-        velocity = np.percentile(np.linalg.norm(delta, axis=1), 75) / max(span(p), 1) / dt
-        cutoff=3+10*(1-strength)+min(70,velocity*18); alpha=1-math.exp(-2*math.pi*cutoff*dt)
-        self.old=self.old+(p-self.old)*alpha;self.t=t;return self.old.copy()
+    """Smooth inference noise in coordinates aligned with measured motion."""
+
+    MAX_GAP = .18
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.old = self.gray = self.t = self.last_detection = None
+
+    def update(self, points, t, strength, gray, width, height):
+        # Only a genuine detection renews the deadline. Every recovered frame
+        # still needs forward/backward image evidence across the upper face.
+        if points is None and (self.last_detection is None or
+                               t - self.last_detection > self.MAX_GAP):
+            self.reset()
+            return None
+        predicted = None
+        if (self.old is not None and 0 < t - self.t <= .1 and
+                (points is None or strength > 0)):
+            predicted = motion_bridge(self.gray, gray, self.old, width, height)
+        if points is None:
+            if predicted is None:
+                return None
+            filtered = predicted
+        else:
+            self.last_detection = t
+            filtered = points
+            if predicted is not None and predicted.shape == points.shape:
+                delta = points - predicted
+                error = np.linalg.norm(delta[FLOW_ANCHORS, :2], axis=1)
+                relative = np.percentile(error, 75) / max(span(points), 1.)
+                # Blend small discrepancies over several frames. Large changes
+                # follow fresh landmarks immediately, including reacquisition.
+                confidence = np.clip((.085 - relative) / .05, 0., 1.)
+                tau = .22 * math.sqrt(strength)
+                weight = confidence * math.exp(-(t - self.t) / tau)
+                filtered = points - weight * delta
+            elif (self.old is not None and self.old.shape == points.shape and
+                  strength > 0 and 0 < t - self.t <= .1):
+                # Low-texture frames can lack reliable flow. Smooth only
+                # subpixel drift here, never extrapolate an unmeasured pose.
+                delta = points - self.old
+                error = np.median(np.linalg.norm(delta[FLOW_ANCHORS, :2], axis=1))
+                weight = min(.8, 2*strength) * max(0., 1. - error / 3.)
+                filtered = points - weight * delta
+        self.old, self.t, self.gray = filtered, t, gray
+        return filtered
+
 
 def _head_motion(anchors, target, ratio, upper, points, min_area):
     """Fit a small 3D rotation, scale and translation to measured image motion.
@@ -104,6 +142,15 @@ def motion_bridge(old_gray, new_gray, points, w, h, anchors=None):
     min_area = .12 * float(span(source)**2 * ratio.prod())
     if min_area <= 0 or cv2.contourArea(cv2.convexHull(src)) < min_area:
         return None
+    # With near-uniform flow, fitting a 3D rotation to subpixel sensor noise
+    # can make the tattoo wobble. Use the common displacement in this case.
+    shift = np.median(dst - src, axis=0)
+    aligned = np.linalg.norm(dst - src - shift, axis=1) < .25
+    if aligned.mean() >= .85 and _supported(src, aligned, upper, min_area):
+        out = points.copy()
+        if np.linalg.norm(shift) >= .08:
+            out[:, :2] += shift / ratio
+        return out
     rigid = _head_motion(anchors3d, dst, ratio, upper, points, min_area)
     if rigid is not None:
         return rigid

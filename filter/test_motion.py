@@ -4,7 +4,7 @@ import unittest
 import cv2
 import numpy as np
 
-from motion import FLOW_ANCHORS, motion_bridge
+from motion import Adaptive, FLOW_ANCHORS, motion_bridge
 from pose3d import UPPER
 
 
@@ -45,6 +45,33 @@ class MotionBridgeTest(unittest.TestCase):
                 expected = self.points[FLOW_ANCHORS, :2] @ linear.T + offset
                 error = np.linalg.norm(actual[FLOW_ANCHORS, :2] - expected, axis=1)
                 self.assertLess(error.mean(), 1.)
+
+    def test_recovery_tracks_motion_and_expires_without_a_detection(self):
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        for i in range(1, 5):
+            moved = cv2.warpAffine(self.image, np.float32([[1, 0, 2*i], [0, 1, 0]]), (480, 360))
+            estimate = tracker.update(None, i*.04, .15, moved, 480, 360)
+            self.assertIsNotNone(estimate)
+            np.testing.assert_allclose(estimate[33, :2], self.points[33, :2] + [2*i, 0], atol=.3)
+        self.assertIsNone(tracker.update(None, .20, .15, moved, 480, 360))
+
+    def test_recovery_rejects_blank_image(self):
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        self.assertIsNone(tracker.update(None, .02, .15, np.zeros_like(self.image), 480, 360))
+
+    def test_suppress_stationary_noise_without_delaying_a_pan(self):
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        for i in range(1, 11):
+            noisy = self.points + [(-1)**i, 0., 0.]
+            estimate = tracker.update(noisy, i/60, .15, self.image, 480, 360)
+            self.assertLess(abs(estimate[33, 0] - self.points[33, 0]), .3)
+        moved = cv2.warpAffine(self.image, np.float32([[1, 0, 12], [0, 1, 0]]), (480, 360))
+        actual = self.points + [12., 0., 0.]
+        estimate = tracker.update(actual, 11/60, .15, moved, 480, 360)
+        np.testing.assert_allclose(estimate[33], actual[33], atol=.3)
 
     def test_tracking_loss_rejects_transform(self):
         blank = np.zeros_like(self.image)

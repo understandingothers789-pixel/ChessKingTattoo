@@ -325,7 +325,7 @@ class Pipeline:
         except Exception as e:self.fail(e)
 
 def run():
-    p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Render only AI-matched frames; lower FPS but no inter-frame flow approximation.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Output only frames processed by the face tracker. Motion stabilization still applies.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
     if args.obs_bridge and args.browser_feed:p.error('Choose either native shared memory or browser fallback.')
     args.obs_bridge=not args.browser_feed
     if args.obs_bridge and sys.platform!='win32':p.error('OBS shared memory bridge requires Windows')
@@ -439,13 +439,13 @@ def run():
                 if tracking_shape is not None and result[6].shape != tracking_shape:
                     calibrate()
                 tracking_shape = result[6].shape
-                if raw is None or angles is None or now-ts>.15:
-                    samples=[]
-                    good_result=None
+                if now - ts > .15:
+                    samples = []
+                    good_result = filtered = None
                     filt.reset()
                 else:
                     if calibrating:
-                        if max(angles) < 12 and span(raw) > 35:
+                        if raw is not None and angles is not None and max(angles) < 12 and span(raw) > 35:
                             # Bound total movement throughout the calibration window.
                             if samples:
                                 delta = raw[:468, :2] - samples[0][:468, :2]
@@ -454,15 +454,20 @@ def run():
                             samples.append(raw.copy())
                             if len(samples) >= 7:
                                 reference = np.median(samples, axis=0)
+                                filt.reset()
                                 calibrating = False
                                 mesh_key = None
                                 notice.set('Calibrated. Settings can be saved separately.')
                         else:
                             samples = []
-                    filtered=filt.update(raw,ts,vals['smoothing'].get());last_good_time=ts;good_result=result
+                    h, w = tracking_shape[:2]
+                    filtered = filt.update(raw, ts, vals['smoothing'].get(), result[4], w, h)
+                    good_result = result if filtered is not None else None
+                    last_good_time = ts
             # After a rejected bridge, briefly present complete inference frames.
             # Never rewind the stream to an already published sequence number.
-            if args.sync or now < matched_until:
+            late = good_result is not None and .075 < now - last_good_time <= .15
+            if args.sync or now < matched_until or late:
                 packet = (result[0], result[1], result[6]) if result is not None else None
             if packet is None or packet[0] <= last_frame:
                 time.sleep(.002)
@@ -473,7 +478,7 @@ def run():
             reason = 'Face camera straight to calibrate' if calibrating else 'Tracking lost / stale'
             enabled = flags['enabled'].get() and not calibrating
             if (enabled and good_result is not None and filtered is not None
-                    and now - last_good_time <= .085
+                    and now - last_good_time <= .15
                     and 0 <= frame_ts - last_good_time <= .075):
                 if seq == good_result[0]:
                     points = filtered
@@ -482,7 +487,8 @@ def run():
                     small = cv2.resize(source_frame, old_gray.shape[::-1], interpolation=cv2.INTER_AREA)
                     new_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
                     h, w = source_frame.shape[:2]
-                    points = motion_bridge(old_gray, new_gray, filtered, w, h, anchors=good_result[2])
+                    if frame_ts - filt.last_detection <= filt.MAX_GAP:
+                        points = motion_bridge(old_gray, new_gray, filtered, w, h)
                     if points is None:
                         matched_until = now + .25
                         if good_result[0] > last_frame:
@@ -515,6 +521,8 @@ def run():
                 coverage = composite(frame, texture, mesh, projected, alpha * vals['opacity'].get(),
                                      points, flags['skin_blend'].get())
                 mode = 'Matched' if seq == good_result[0] else 'Flow'
+                if good_result[2] is None:
+                    mode = 'Recovering'
                 reason += f' | {mode} | Visibility {alpha * coverage:.0%}'
             if flags['mirror'].get():frame=cv2.flip(frame,1)
             if bridge is not None:bridge.publish(frame)

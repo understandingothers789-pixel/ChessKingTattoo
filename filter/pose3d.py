@@ -42,8 +42,13 @@ def rigid_fit(reference,current):
         if denom<1e-6:return None
         scale=float((s@signs)/denom); t=bc-scale*ac@R
         if not .2<scale<5:return None
-        err=np.linalg.norm(scale*a@R+t-b,axis=1); cutoff=max(2.,span(current)*.035,2*np.median(err)); weights=np.minimum(1,cutoff/np.maximum(err,1e-6))
-    quality=float(np.median(err)/max(span(current),1))
+        # Normalize against the fitted neutral width. The projected eye span
+        # shrinks in profile even when the camera distance is unchanged.
+        width = scale * span(reference)
+        err = np.linalg.norm(scale*a@R+t-b, axis=1)
+        cutoff = max(2., width*.035, 2*np.median(err))
+        weights = np.minimum(1, cutoff/np.maximum(err, 1e-6))
+    quality = float(np.median(err) / max(width, 1.))
     if quality>.13:return None
     return R,scale,t,quality
 

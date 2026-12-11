@@ -80,6 +80,20 @@ class ForeheadTest(unittest.TestCase):
         self.assertLess(ink(-40), .6 * frontal)
         self.assertEqual(ink(-60), 0)
 
+    def test_near_side_stays_visible_with_noisy_depth_and_downward_tilt(self):
+        rotation = cv2.Rodrigues(np.array([-.35, 0., 0.]))[0]
+        face = (self.rotate(60) - self.pivot) @ rotation + self.pivot
+        # A depth error that is modest relative to the whole head can be large
+        # compared with the distance between the foreshortened eye corners.
+        face[:, 2] += np.where(np.arange(len(face)) % 2, 12., -12.)
+        projected, alpha, _ = self.project(face)
+        self.assertIsNotNone(projected)
+        self.assertGreater(alpha, .85)
+        frame = np.full((480, 640, 3), 180, np.uint8)
+        coverage = composite(frame, self.asset, self.surface, projected, alpha, face)
+        self.assertGreater(coverage, .6)
+        self.assertGreater(np.count_nonzero(frame != 180), 100)
+
     def test_flat_option_keeps_size(self):
         projected, _, _ = self.project(self.rotate(40), curved=False)
         np.testing.assert_allclose(projected.basis.T @ projected.basis,
