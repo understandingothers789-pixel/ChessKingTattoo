@@ -1,7 +1,7 @@
 """Explicit saved preset, validated migration, atomic writes."""
 import json, os, math
 from pathlib import Path
-VERSION = "5.0.3"
+VERSION = "5.0.4"
 PRESET = f"settings_v{VERSION}.json"
 
 DEFAULT=dict(offset_x=-.43,offset_y=.15,size=.40,opacity=.85,angle=0.,smoothing=.15,enabled=True,mirror=False,skin_blend=True,prop='Chess_Potter_Red_King_Scar.png',mesh=True)

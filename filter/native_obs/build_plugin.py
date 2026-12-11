@@ -45,7 +45,7 @@ def build():
     (STAGE/'data'/'README.txt').write_text('Chess Potter Native Camera. No locale data required.\n',encoding='utf-8')
     (STAGE/'BUILD_INFO.txt').write_text(f'Template commit: {revision}\nOBS SDK: {data["dependencies"]["obs-studio"]["version"]}\n',encoding='utf-8')
     print('Built plugin:',STAGE/(NAME+'.dll'),flush=True)
-    print('Close OBS, then run Install_Native_Plugin.cmd (OBS 33+ installed version).',flush=True)
+    print('Close OBS, then run py -3.12 native_obs/build_plugin.py --install (OBS 33+ installed version).',flush=True)
 
 def install(root=None):
     dll=STAGE/(NAME+'.dll')
