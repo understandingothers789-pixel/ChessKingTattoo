@@ -2,7 +2,7 @@
 import math
 import cv2
 import numpy as np
-from pose3d import span, STABLE, UPPER
+from pose3d import fade, span, STABLE, UPPER
 
 FLOW_ANCHORS = np.unique(np.r_[STABLE, UPPER])
 
@@ -16,6 +16,12 @@ class Adaptive:
 
     def reset(self):
         self.old = self.gray = self.t = self.last_detection = None
+
+    def recovery_visibility(self, timestamp):
+        """Keep short losses opaque, then fade while motion is still verified."""
+        if self.last_detection is None:
+            return 0.
+        return fade(timestamp - self.last_detection, .080, self.MAX_GAP)
 
     def update(self, points, t, strength, gray, width, height):
         # Only a genuine detection renews the deadline. Every recovered frame

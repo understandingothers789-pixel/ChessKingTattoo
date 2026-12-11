@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from forehead import Projection
+from pose3d import fade
 
 # The center 64 samples cover 40% of the neutral outer-eye distance.
 SIZE = 96
@@ -53,11 +54,12 @@ def displacement(reference, current):
 
 def _extract(frame, grid, projected):
     # Sample only the local region directly from the full-resolution frame.
-    coords = grid @ projected.basis.astype(np.float32) + projected.center.astype(np.float32)
+    matrix = np.vstack((projected.basis, projected.center)).T.astype(np.float32)
+    coords = cv2.transform(grid.reshape(SIZE, SIZE, 3), matrix)
     h, w = frame.shape[:2]
-    if np.any(coords.min(axis=0) < 0) or np.any(coords.max(axis=0) >= [w-1, h-1]):
+    if coords.min() < 0 or coords[..., 0].max() >= w-1 or coords[..., 1].max() >= h-1:
         return None
-    tile = cv2.remap(frame, coords.reshape(SIZE, SIZE, 2), None, cv2.INTER_LINEAR)
+    tile = cv2.remap(frame, coords, None, cv2.INTER_LINEAR)
     gray = cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY).astype(np.float32)
     # Remove broad illumination gradients and suppress single-pixel sensor noise.
     return cv2.GaussianBlur(gray, (5, 5), .85) - cv2.GaussianBlur(gray, (15, 15), 3.)
@@ -79,7 +81,7 @@ class SkinTracker:
         self.clear_motion()
 
     def clear_motion(self):
-        self.last = None
+        self.last = self.last_match = None
         self.offset = np.zeros(2)
         self.pending.clear()
 
@@ -96,16 +98,17 @@ class SkinTracker:
     def load(self, location, path=PROFILE):
         with np.load(path, allow_pickle=False) as data:
             saved, keys, patches = data['location'], data['keys'], data['patches']
-        if saved.shape != (2,) or not np.allclose(saved, location, atol=.001):
+        if (saved.shape != (2,) or saved.dtype.kind not in 'fiu' or
+                not np.allclose(saved, location, atol=.001)):
             raise ValueError('Restore the saved horizontal and vertical offsets and mirror setting first.')
         if (keys.ndim != 2 or keys.shape[1] != 2 or not 1 <= len(keys) <= 25 or
-                keys.dtype.kind not in 'iu' or np.any(np.abs(keys) > 2) or
+                keys.dtype.kind not in 'iu' or np.any(keys < -2) or np.any(keys > 2) or
                 patches.shape != (len(keys), SIZE, SIZE) or patches.dtype != np.float32 or
                 not np.isfinite(patches).all() or not np.isfinite(keys).all()):
             raise ValueError('Invalid skin profile.')
         views = dict(zip(map(tuple, keys), patches))
-        if (0, 0) not in views:
-            raise ValueError('Missing frontal view.')
+        if (0, 0) not in views or len(views) != len(keys):
+            raise ValueError('Missing frontal view or duplicate skin views.')
         self.reset(location)
         self.views = views
 
@@ -115,6 +118,13 @@ class SkinTracker:
         if key != self.pending_key:
             self.pending.clear()
             self.pending_key = key
+        if key == (0, 0) and self.pending:
+            # A single sharp frame can correlate with its own four-frame
+            # average even when all the preceding images were blank.
+            shift = displacement(self.pending[0], patch)
+            if shift is None or np.linalg.norm(shift) > 2.:
+                self.pending.clear()
+                shift = np.zeros(2)
         aligned = cv2.getRectSubPix(patch, (SIZE, SIZE), tuple((SIZE-1)/2 + shift))
         self.pending.append(aligned)
         if len(self.pending) == 4:
@@ -154,6 +164,7 @@ class SkinTracker:
                 if match is not None:
                     break
         if match is not None:
+            self.last_match = now
             # Limit correction to 4% of neutral eye span. The pose already
             # carries large motions, so only the registration error is filtered.
             target = match * min(1., .04*DENSITY / max(.001, np.linalg.norm(match)))
@@ -163,7 +174,12 @@ class SkinTracker:
             self.offset += (target-self.offset) * (1 - math.exp(-dt/tau))
             self.status = 'Skin locked'
         else:
-            self.offset *= math.exp(-dt/.055)
+            # The offset is in skin coordinates. Carry it with the live pose
+            # through brief texture misses, then ease back to the face model.
+            if self.last_match is not None:
+                age = now - self.last_match
+                remaining = fade(age, .050, .210)
+                self.offset *= remaining / max(1e-8, fade(age-dt, .050, .210))
             self.status = 'Pose only' if self.views else 'Face forward to learn skin'
         frontal = not self.views and np.linalg.norm(view) < .4
         if (learn and patch is not None and key not in self.views and max(map(abs, key)) <= 2

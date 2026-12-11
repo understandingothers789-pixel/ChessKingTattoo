@@ -61,6 +61,28 @@ class SkinTest(unittest.TestCase):
         bands = np.tile(np.arange(SIZE, dtype=np.float32) % 4 * 10, (SIZE, 1))
         self.assertIsNone(displacement(bands, bands))
 
+    def test_frontal_view_requires_four_consistent_images(self):
+        for _ in range(3):
+            self.frame(blank=True)
+        self.frame()
+        self.assertFalse(self.tracker.views)
+        for _ in range(3):
+            self.frame()
+        self.assertIn((0, 0), self.tracker.views)
+
+    def test_missed_matches_keep_local_correction_then_ease_it_out(self):
+        for _ in range(5):
+            self.frame()
+        for _ in range(6):
+            locked = self.frame(error=(5., 0.))
+        for i in range(1, 4):
+            moved = self.frame(error=(5.+i, i), blank=True)
+            np.testing.assert_allclose(moved.center, locked.center + i, atol=.01)
+        xs = [self.frame(error=(8., 3.), blank=True).center[0] for _ in range(12)]
+        self.assertAlmostEqual(xs[-1], self.center[0]+8)
+        self.assertTrue(np.all(np.diff(xs) >= 0))
+        self.assertLess(max(np.diff(xs)), .85)
+
     def test_multiple_views_round_trip_and_incompatible_placement(self):
         for angle in (0, 16, 32, -16):
             for _ in range(5):
@@ -76,6 +98,18 @@ class SkinTest(unittest.TestCase):
             self.assertEqual(len(self.tracker.views), 4)
             self.frame(yaw=32)
             self.assertEqual(self.tracker.status, 'Skin locked')
+
+    def test_profile_with_duplicate_views_preserves_current_state(self):
+        for _ in range(5):
+            self.frame()
+        previous = self.tracker.views
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'profile.npz'
+            np.savez(path, location=self.location, keys=[[0, 0], [0, 0]],
+                     patches=np.zeros((2, SIZE, SIZE), np.float32))
+            with self.assertRaises(ValueError):
+                self.tracker.load(self.location, path)
+        self.assertIs(self.tracker.views, previous)
 
 
 if __name__ == '__main__':

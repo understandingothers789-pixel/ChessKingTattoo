@@ -1,5 +1,6 @@
 """Face-relative positioning and premultiplied-alpha compositing."""
 import math
+from pathlib import Path
 import cv2
 import numpy as np
 
@@ -23,11 +24,20 @@ def smooth(old, new, dt, strength):
     return old+a*diff
 
 def load_prop(path):
-    rgba=cv2.imread(str(path),cv2.IMREAD_UNCHANGED)
-    if rgba is None or rgba.ndim!=3 or rgba.shape[2]!=4: raise ValueError('Choose a PNG with an alpha channel.')
+    # Python opens Unicode Windows paths reliably, including extracted ZIPs.
+    encoded = np.frombuffer(Path(path).read_bytes(), np.uint8)
+    if not encoded.size:
+        raise ValueError('The PNG file is empty.')
+    try:
+        rgba = cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
+    except cv2.error as error:
+        raise ValueError('Could not decode PNG.') from error
+    if (rgba is None or rgba.ndim != 3 or rgba.shape[2] != 4 or
+            rgba.dtype not in (np.uint8, np.uint16)):
+        raise ValueError('Choose an 8-bit or 16-bit PNG with an alpha channel.')
     y,x=np.nonzero(rgba[:,:,3]);
     if not len(x): raise ValueError('PNG is fully transparent.')
-    p=rgba[y.min():y.max()+1,x.min():x.max()+1].astype(np.float32)/255
+    p=rgba[y.min():y.max()+1,x.min():x.max()+1].astype(np.float32)/np.iinfo(rgba.dtype).max
     p[:,:,:3]*=p[:,:,3:4]
     return p
 

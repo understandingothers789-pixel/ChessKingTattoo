@@ -1,12 +1,24 @@
-PASS: All Python source files compile; app.py --help executes.
-PASS: C11 protocol test compiled/run on Linux: header layout, invalid headers,
-      dimension and stride bounds, maximum frame size.
-PASS: Python header byte layout and bounds agree with C protocol.
-PASS: Tracking/rendering modules, requirements, model, preset and king asset
-      byte-identical to V4.9.
-PASS: Both V5.59 scene collections parse, internal names match, all 41 scenes
-      preserved, 34 Live King camera references retained with same source UUID.
-      No changes to unrelated sources, transforms, or audio.
-NOT TESTED: Windows compile/link against real libobs SDK, DLL load, Windows
-      shared-memory transport, webcam, OBS capture/recording, speed/latency.
-      No compiled DLL included; build/install and smoke-test steps required.
+ChessKingTattoo 6.0.1 Windows ZIP verification on Linux
+
+Extracted archive checks
+- All Python sources compile. The versioned launcher's --help works.
+- All four PNGs in art match the physical kit artwork byte for byte.
+- python -m unittest discover ran 27 tests, all passing.
+- gcc -std=c17 -Wall -Wextra -Werror native_obs/test_protocol.c and
+  the resulting protocol test passed. Tests cover layout and invalid bounds.
+- A simulated webcam panned a portrait at 1920 x 1080 through the bundled
+  MediaPipe model and localhost JPEG feed. Normal and --sync runs each
+  exercised 20 frames per design and reached Skin locked. Widgets were mocked.
+
+Controlled comparison of the 6.0.0 and 6.0.1 Windows ZIPs
+- A synthetic skin plane with a 5 px pose error lost one texture match at
+  60 FPS. Center displacement on that frame went from 1.30 px to 0.00 px.
+- Three blank frames then one sharp sample formerly created a frontal
+  view. The new version waits for four consistent samples.
+- 300 timed iterations at 1080p with two OpenCV threads on a static random
+  texture. Median skin refinement went from 1.21 to 0.59 ms. Median BGRA
+  publication went from 0.68 to 0.20 ms with an anonymous memory map and
+  simulated uncontended mutex. These timings exclude camera, GUI and OBS.
+
+Windows webcam motion, genuine head turns, recording FPS, latency, native
+plugin build and live OBS transport still need a local check. See README.txt.

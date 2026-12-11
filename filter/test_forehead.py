@@ -30,7 +30,7 @@ class ForeheadTest(unittest.TestCase):
         cls.pivot = np.array([320, 300, 0])
         cls.face = face + cls.pivot - face[[33, 263]].mean(0)
         cls.triangles = np.asarray(mesh.index_buffer).reshape(-1, 3)
-        cls.asset = load_prop(BASE / 'Chess_Potter_Red_King_Scar.png')
+        cls.asset = load_prop(BASE / 'art/King-Original.png')
         # Fixed placement independent of the user's saved slider edits.
         cls.placement = (-.43, .263636, .449205, 0.)
         cls.surface = make_decal(cls.face, cls.asset.shape, *cls.placement)
@@ -44,12 +44,13 @@ class ForeheadTest(unittest.TestCase):
                           rigid_fit(self.face, points), perspective=curved)
 
     def test_all_designs_render_with_motion_and_highlights(self):
-        pose = self.project(self.face)[0]
         folder = Path(__file__).parent
-        for name in ('Engraved', 'Weathered', 'Stencil'):
-            asset = load_prop(folder / 'art' / f'King-{name}.png')
+        for name in ('Original', 'Engraved', 'Weathered', 'Stencil'):
+            asset = self.asset if name == 'Original' else load_prop(folder / 'art' / f'King-{name}.png')
+            surface = make_decal(self.face, asset.shape, *self.placement)
+            pose = projection(surface, self.face, self.face, rigid_fit(self.face, self.face))[0]
             frame = np.full((480, 640, 3), 212, np.uint8)
-            composite(frame, asset, self.surface, pose, .85, self.face,
+            composite(frame, filter_texture(asset, 90), surface, pose, .85, self.face,
                       motion=np.array([8., -4.]))
             self.assertGreater(np.count_nonzero(frame != 212), 100)
             self.assertTrue(np.all(frame[:30] == 212))
@@ -133,6 +134,7 @@ class ForeheadTest(unittest.TestCase):
         self.assertGreater(state.update(1., 61/60, 2/60), .99)
         self.assertFalse(state.hold_frame(1.1))
         self.assertEqual(state.alpha, 0.)
+        self.assertLess(state.update(1., 2., .9), .4)
 
 
 if __name__ == '__main__':

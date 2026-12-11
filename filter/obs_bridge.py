@@ -46,12 +46,16 @@ class Publisher:
         except BaseException:self.close();raise
     def publish(self,bgr):
         h,w=bgr.shape[:2];header=frame_header(time.monotonic_ns(),w,h)
-        bgra=cv2.cvtColor(bgr,cv2.COLOR_BGR2BGRA)
+        if bgr.dtype != np.uint8 or bgr.shape != (h,w,3):
+            raise ValueError('Expected an 8-bit BGR camera frame')
         # Don't let OBS hold up capture. Skip a frame on contention.
         if self.k.WaitForSingleObject(self.mutex,0) not in (0,128):return False
         try:
             self.map[:HEADER.size]=bytes(HEADER.size)
-            self.map[HEADER.size:HEADER.size+bgra.nbytes]=memoryview(np.ascontiguousarray(bgra)).cast('B')
+            # Write directly to the mapped pixel buffer. Readers hold the same
+            # mutex and cannot see a partial frame. Publish the header last.
+            pixels=np.ndarray((h,w,4),np.uint8,buffer=self.map,offset=HEADER.size)
+            cv2.cvtColor(bgr,cv2.COLOR_BGR2BGRA,dst=pixels)
             self.map[:HEADER.size]=header
             return True
         finally:self.k.ReleaseMutex(self.mutex)

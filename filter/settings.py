@@ -1,21 +1,23 @@
 """Explicit saved preset, validated migration, atomic writes."""
 import json, os, math
 from pathlib import Path
-VERSION = "6.0.0"
+VERSION = "6.0.1"
 PRESET = f"settings_v{VERSION}.json"
 
-DEFAULT=dict(offset_x=-.43,offset_y=.15,size=.40,opacity=.85,angle=0.,smoothing=.15,enabled=True,mirror=False,skin_blend=True,prop='Chess_Potter_Red_King_Scar.png',mesh=True,skin_tracking=True)
+DEFAULT=dict(offset_x=-.43,offset_y=.15,size=.40,opacity=.85,angle=0.,smoothing=.15,enabled=True,mirror=False,skin_blend=True,prop='art/King-Original.png',mesh=True,skin_tracking=True)
 RANGES={'offset_x':(-.75,.75),'offset_y':(-.4,.4),'size':(.08,.65),'opacity':(0,1),'angle':(-45,45),'smoothing':(0,1)}
 def normalize(raw):
     d=DEFAULT.copy()
     for k,(lo,hi) in RANGES.items():
         try:
             v=float(raw[k]); d[k]=min(hi,max(lo,v)) if math.isfinite(v) else d[k]
-        except (KeyError,TypeError,ValueError):pass
+        except (KeyError,TypeError,ValueError,OverflowError):pass
     for k in ('enabled','mirror','skin_blend','mesh','skin_tracking'):
         if isinstance(raw.get(k),bool):d[k]=raw[k]
     if 'mesh' not in raw and isinstance(raw.get('perspective'),bool):d['mesh']=raw['perspective']
     if isinstance(raw.get('prop'),str) and raw['prop'].strip():d['prop']=raw['prop']
+    if d['prop'] == 'Chess_Potter_Red_King_Scar.png':
+        d['prop'] = DEFAULT['prop']
     return d
 
 def load(base):

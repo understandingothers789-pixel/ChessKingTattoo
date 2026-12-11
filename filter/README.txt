@@ -1,14 +1,27 @@
-Double-click Start_ChessKingTattoo_v6.0.0.py with Python 3.12 to start.
-Keep Smart App Control enabled.
+CHESSKINGTATTOO 6.0.1 FOR WINDOWS X64
 
-CHESS POTTER LIVE FILTER 6.0.0 — NATIVE CAMERA DEVELOPMENT BUILD
-Windows x64; target OBS Studio 33.x (installed, non-portable by default).
+START WITH AN EXISTING NATIVE OBS SOURCE
+Keep Windows Smart App Control enabled. Close the previous filter and any
+other app using the webcam. Keep your Chess Potter Live Camera source in OBS.
+Extract the whole ZIP. Open the folder containing app.py in File Explorer.
+To keep custom settings, copy your old preset into the new folder under the
+name settings_v6.0.1.json before launching. The included preset uses Original.
 
-IMPORTANT: This package contains complete Python application and C source code
-for the native OBS plugin. No compiled Windows DLL or digital signature is
-included. The Windows compile/install and live camera tests must be performed
-on Windows before relying on this version for recording. V4.9 / V5.58 remain
-fully usable as the fallback. Do not turn off Windows Smart App Control.
+Type cmd in the Explorer address bar and press Enter. Run this command even
+if double-clicking Python files opens an editor.
+
+   py -3.12 Start_ChessKingTattoo_v6.0.1.py
+
+The launcher can reuse your existing installation or set up dependencies
+with Python 3.12 x64. If you already use the older Downloads environment,
+you can also run this command from the same folder.
+
+   "%USERPROFILE%\Downloads\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" app.py --obs-bridge
+
+Add --no-preview to hide the preview while keeping the controls and OBS feed.
+Add --sync to compare only frames processed directly by the face tracker.
+All four transparent PNGs are in art. Choose a design in Filter Controls.
+You can skip the physical tattoo kit for the live filter.
 
 SKIN TRACKING
 Choose Original, Engraved, Weathered or Stencil in King design. Adjust placement
@@ -25,46 +38,50 @@ Load skin profile after restoring the same placement. Delete the saved profile
 at %USERPROFILE%\.ChessKingTattoo\forehead.npz to remove it from disk.
 If you prefer to keep the patches in memory only, skip Save skin profile.
 
-WHAT CHANGED
-- The filter aligns landmarks using measured image motion before smoothing.
-  It uses the calibrated face width when assessing a sideways turn.
-- During brief gaps in detection, the status can show Recovering. The filter
-  follows verified motion for up to 180 ms after the last face detection.
-  It clears the ink when tracking evidence runs out.
-- Native mode sends the entire rendered BGR camera frame as raw BGRA through a
-  named Windows shared memory buffer in the local login session. No HTTP,
-  browser decoding, extra JPEG compression, preview cropping or scaling.
-- Latest-frame transport; publisher uses a nonblocking mutex and skips frames
-  on contention. Receiver copies only a fresh frame, releases the mutex before
-  sending to OBS, uses unbuffered async video, clears a stopped/stale image, and
-  reconnects when the producer returns. Not zero-copy. No audio in the plugin.
-- Curved forehead tracking fits a surface to your calibration and wraps the
-  red king around it. The far edge disappears as it turns away. The existing
-  mesh preference controls this option. The saved preset and native plugin
-  protocol remain compatible.
-- If motion is uncertain, the renderer briefly uses camera frames paired with
-  their own tracking results. An isolated loss can hold the whole picture
-  for up to 45 ms. Sustained loss clears the tattoo.
-- For an existing V5 native OBS setup, extract into a separate folder, close
-  the old filter and run py -3.12 Start_ChessKingTattoo_v6.0.0.py. Keep your existing OBS source.
-  Copy your previous preset into the new folder as settings_v6.0.0.json if
-  you want to reuse a customized preset. Face forward and hold still until
-  calibration finishes. Enable Curved forehead tracking in the controls.
-  To compare matched frames only, use py -3.12 Start_ChessKingTattoo_v6.0.0.py --sync.
-- --browser-feed selects the V4.9 localhost JPEG fallback instead of native mode.
-- --no-preview turns off the preview entirely; filter controls remain available.
+WHAT CHANGED IN 6.0.1
+The first skin view needs four consistent frames. A brief texture mismatch
+keeps the correction attached to the moving face for 50 ms. Longer texture
+loss eases the correction back to the face model. This is separate from
+losing the face itself. With verified image motion after face detection
+drops, the ink starts fading at 80 ms and clears by 180 ms of camera time.
+If motion also fails, a brief hold of the whole frame lasts up to 45 ms.
+The filter can use a late result for a held frame. A long stall fades back
+in on return. Saving a skin profile uses a confirmation that keeps video
+running. Native OBS writes BGRA pixels directly into the shared buffer.
 
-FIRST: BUILD THE NATIVE OBS RECEIVER (ONE TIME)
+RECORDING CHECK
+Use your normal lighting, glasses and framing. Check the actual output FPS
+and camera resolution in the controls. Record 20 seconds in OBS at source
+resolution with the microphone on. Hold still for 3 seconds, turn slowly
+both ways, look down, tilt, glance quickly, then leave and re-enter the shot.
+Review frame by frame at 100%. Compare the cross and base to the same two
+nearby skin features on repeated passes through the same angle. Aim for
+under 2 pixels of displacement at 1080p on at least 95% of those comparisons.
+Look for single-frame disappearances while that patch of skin is still
+visible, or any ink left on the background. Check lip sync. Try --sync for
+comparison. This is a target for a real camera test, not a measured result.
+
+FIRST-TIME OBS SETUP
+If your native source is already working, skip this section. The Windows ZIP
+includes source for the native plugin. A compiled DLL is not included.
+For a browser source without a build, run the following command and set
+the OBS Browser Source URL to http://127.0.0.1:8765/ at the camera resolution.
+
+   py -3.12 Start_ChessKingTattoo_v6.0.1.py --browser-feed --no-preview
+
+Browser mode uses localhost JPEG. Native mode uses shared memory and sends
+video only. Use your existing microphone in OBS.
+
+BUILD THE NATIVE RECEIVER FOR OBS 33.X
 The official OBS plugin template is fetched by the build script:
 https://github.com/obsproject/obs-plugintemplate
 Prerequisites: Windows x64, Git for Windows, CMake 3.28+ (3.30+ recommended),
 Visual Studio 2022 or Build Tools with Desktop development with C++ workload
 and Windows SDK 10.0.22621, Python 3.12 (or existing V4.6 virtual environment),
-and internet to fetch the OBS SDK dependencies. The template currently targets
-OBS SDK 31.1.1; that is the template's SDK, not a downgrade of your installed
-OBS. Actual compatibility with your OBS 33 installation must be verified.
+and internet to fetch the OBS SDK dependencies. The script prints the template commit and SDK version.
+Verify the resulting plugin with your OBS installation.
 
-1. Extract the complete 6.0.0 ZIP to Downloads (or a permanent folder).
+1. Extract the complete 6.0.1 ZIP to Downloads (or a permanent folder).
 2. Open CMD in that folder. Run:
    py -3.12 native_obs\build_plugin.py
    The script clones the official template in native_obs/_build_template, copies
@@ -81,44 +98,25 @@ OBS. Actual compatibility with your OBS 33 installation must be verified.
 4. Open OBS and confirm Sources > + lists Chess Potter Live Camera (Native).
    If absent, inspect Help > Log Files > View Current Log. A custom unsigned
    DLL may be blocked by Windows policy, or OBS may reject an incompatible
-   plugin. Keep V5.58 / V4.9 rather than weakening system security.
-5. Only after confirming the source exists, import Chess_V559_LiveKing.json.
-   Normal V5.59 needs no custom plugin. All layouts/scene names are unchanged.
+   plugin. Use the browser option if Windows blocks the plugin.
+5. Add Chess Potter Live Camera (Native) to a scene. Reuse that source
+   across scenes. No scene collection import is needed.
 
-SECOND: LAUNCH
-Close other camera apps and direct camera sources (including OBS Normal). In
-CMD in the 6.0.0 folder, run:
-   py -3.12 Start_ChessKingTattoo_v6.0.0.py --no-preview
-The launcher asks before using a previous V4.6 environment or installing dependencies.
-Optional preview: py -3.12 Start_ChessKingTattoo_v6.0.0.py
-Manual command from 6.0.0 folder using the existing V4.6 environment:
-   "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" app.py --width 1920 --height 1080 --fps 60 --tracking-fps 60 --tracking-width 768 --no-preview
-No added dependency is needed for the native Python sender. Close the filter
-before switching to the Normal collection, so only one app opens the webcam.
-Face forward for calibration and save settings explicitly as before.
+TEST THE PLUGIN WITHOUT A WEBCAM
+Stop the filter first. From this folder, run the test with the same Python
+environment that runs the filter. For the local installation, use
 
-THIRD: SMOKE TEST BEFORE RECORDING
-- For a webcam-free check, close the filter, then run from 6.0.0:
-  "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" native_obs\test_camera.py
-- Add the native source in OBS. Check red/green/blue/white corners and the moving
-  yellow circle. Press Ctrl+C in the test and check the source clears promptly;
-  restart and verify it reconnects. Then stop test and run the filter.
-- Check that the source is 1920x1080 if camera negotiates that resolution;
-  check red king placement, motion and actual output FPS in controls.
-- Minimize both controls and preview. Record for 30 seconds and verify full
-  camera field, no gray strips, smooth motion, and microphone lip sync.
-- Actual 60 FPS and CPU/latency savings are not guaranteed; measure on your PC.
+   .venv\Scripts\python.exe native_obs\test_camera.py
 
-ROLLBACK / FALLBACK
-Close the app and switch to OBS V5.58 Live King. Launch V4.9 as before, or run:
-   py -3.12 Start_ChessKingTattoo_v6.0.0.py --browser-feed --no-preview
-That explicitly uses JPEG at quality 92 over localhost. Do not import V5.59
-Live King if the native source is unavailable. V5.59 Normal is independent.
-To uninstall the new plugin, close OBS and remove only the
-%ProgramData%\obs-studio\plugins\chess-potter-native-camera folder.
+For the older Downloads environment, use
 
-LICENSE / SOURCES
-The new native plugin source is GPL-2.0-or-later to match libobs. See
-native_obs/LICENSE.txt. The official template and OBS SDK are fetched from
-upstream; their licenses apply. Your red king and personal settings stay local.
-Existing model and Python dependencies have their own licenses.
+   "%USERPROFILE%\Downloads\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" native_obs\test_camera.py
+
+Check red, green, blue and white corners and a moving yellow circle in OBS.
+Press Ctrl+C and verify the source clears. Restart to check reconnection.
+Stop the test before running the live filter.
+
+LICENSE AND TEST COVERAGE
+The native plugin source is GPL-2.0-or-later. See native_obs/LICENSE.txt.
+The official template, OBS SDK, model and Python libraries have their own
+licenses. Windows camera performance and OBS recording need local verification.

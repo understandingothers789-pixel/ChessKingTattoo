@@ -61,6 +61,14 @@ class MotionBridgeTest(unittest.TestCase):
         tracker.update(self.points, 0., .15, self.image, 480, 360)
         self.assertIsNone(tracker.update(None, .02, .15, np.zeros_like(self.image), 480, 360))
 
+    def test_long_recovery_fades_before_tracking_expires(self):
+        tracker = Adaptive()
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        alpha = [tracker.recovery_visibility(i/60) for i in range(12)]
+        self.assertEqual(alpha[:5], [1.] * 5)
+        self.assertEqual(alpha[-1], 0.)
+        self.assertLessEqual(max(abs(np.diff(alpha))), .25)
+
     def test_suppress_stationary_noise_without_delaying_a_pan(self):
         tracker = Adaptive()
         tracker.update(self.points, 0., .15, self.image, 480, 360)

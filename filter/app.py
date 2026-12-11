@@ -349,6 +349,7 @@ def run():
     temporal = Temporal()
     filtered = good_result = None
     last_result = last_frame = -1
+    held = None
     last_good_time = 0.
     frame_count = prev_capture = prev_inferred = 0
     period = previous_render = time.monotonic()
@@ -357,9 +358,8 @@ def run():
     def close():
         nonlocal alive;alive=False
     root.protocol('WM_DELETE_WINDOW',close)
-    artwork = {'Original': BASE / DEFAULT['prop']}
-    for name in ('Engraved', 'Weathered', 'Stencil'):
-        artwork[name] = BASE / 'art' / f'King-{name}.png'
+    artwork = {name: BASE / 'art' / f'King-{name}.png'
+               for name in ('Original', 'Engraved', 'Weathered', 'Stencil')}
     style = tk.StringVar(value='Original')
 
     def use_prop(path):
@@ -383,7 +383,7 @@ def run():
             try:use_prop(path);notice.set('PNG changed (not saved).')
             except (ValueError,OSError) as e:messagebox.showerror('PNG error',str(e))
     def get_cfg():
-        try:propname=str(prop_path.relative_to(BASE))
+        try:propname=prop_path.relative_to(BASE).as_posix()
         except ValueError:propname=str(prop_path)
         return normalize({**{k:v.get() for k,v in vals.items()},**{k:v.get() for k,v in flags.items()},'prop':propname})
     def apply_cfg(d):
@@ -422,18 +422,36 @@ def run():
         sign = -1 if flags['mirror'].get() else 1
         return (sign * vals['offset_x'].get(), vals['offset_y'].get())
 
-    def save_skin():
+    def confirm_skin():
+        skin_dialog.destroy()
         if skin.location != location() or not skin.views:
             notice.set('Hold still facing the camera until a skin view is learned.')
             return
-        if messagebox.askyesno('Save skin profile',
-                               f'Save small grayscale skin patches locally to {PROFILE}? '
-                               'This replaces the previous profile.'):
-            try:
-                skin.save()
-                notice.set('Saved skin profile. Save settings separately to restore placement.')
-            except (ValueError, OSError) as error:
-                messagebox.showerror('Save skin profile', str(error))
+        try:
+            skin.save()
+            notice.set('Saved skin profile. Save settings separately to restore placement.')
+        except (ValueError, OSError) as error:
+            notice.set(f'Could not save skin profile. {error}')
+
+    skin_dialog = None
+    def save_skin():
+        nonlocal skin_dialog
+        if skin.location != location() or not skin.views:
+            notice.set('Hold still facing the camera until a skin view is learned.')
+            return
+        # A blocking message box pauses publication and blanks OBS after 1 s.
+        if skin_dialog is not None and skin_dialog.winfo_exists():
+            skin_dialog.lift()
+            return
+        skin_dialog = tk.Toplevel(root)
+        skin_dialog.title('Save skin profile')
+        skin_dialog.transient(root)
+        skin_dialog.grab_set()
+        ttk.Label(skin_dialog, wraplength=380,
+                  text=f'Save small grayscale skin patches locally to {PROFILE}? '
+                       'This replaces the previous profile.').pack(padx=16, pady=12)
+        ttk.Button(skin_dialog, text='Cancel', command=skin_dialog.destroy).pack(side='right', padx=8, pady=8)
+        ttk.Button(skin_dialog, text='Save', command=confirm_skin).pack(side='right')
 
     def load_skin():
         try:
@@ -442,7 +460,7 @@ def run():
             flags['mesh'].set(True)
             notice.set(f'Loaded {len(skin.views)} skin views.')
         except (ValueError, OSError, KeyError, BadZipFile, TypeError, EOFError) as error:
-            messagebox.showerror('Load skin profile', str(error))
+            notice.set(f'Could not load skin profile. {error}')
 
     ttk.Label(panel,text=f'ChessKingTattoo {VERSION}',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
     labels=['Horizontal offset','Vertical offset','King size','Opacity','Rotation offset','Smoothing']
@@ -523,7 +541,7 @@ def run():
             late = good_result is not None and .075 < now - last_good_time <= .15
             if args.sync or now < matched_until or late:
                 packet = (result[0], result[1], result[6]) if result is not None else None
-            if packet is None or packet[0] <= last_frame:
+            if packet is None or packet[0] <= last_frame or held == (packet[0], last_result):
                 time.sleep(.002)
                 continue
             seq, frame_ts, source_frame = packet
@@ -549,7 +567,6 @@ def run():
                             seq, frame_ts, source_frame = good_result[0], good_result[1], good_result[6]
                             points = filtered
                         reason = 'Waiting for frame-aligned tracking'
-            last_frame = seq
             projected = None
             if points is not None:
                 direction = -1 if flags['mirror'].get() else 1
@@ -564,13 +581,20 @@ def run():
                 fit = rigid_fit(reference, points)
                 projected, visibility, reason = projection(
                     mesh, reference, points, fit, angles, flags['mesh'].get())
+                if good_result[2] is None:
+                    visibility *= filt.recovery_visibility(frame_ts)
             if not enabled:
                 temporal.reset()
                 previous_center = None
                 skin.clear_motion()
             elif projected is None and temporal.hold_frame(now):
+                # This sequence has not gone to OBS. If inference catches up,
+                # its own result can still rescue the frame, including in sync mode.
+                held = (seq, last_result)
                 continue
-            frame = source_frame.copy()
+            last_frame = seq
+            held = None
+            frame = source_frame
             h, w = frame.shape[:2]
             dt = now - previous_render
             previous_render = now
@@ -586,8 +610,14 @@ def run():
                     motion = projected.center - previous_center
                 previous_center, previous_stamp = projected.center, frame_ts
                 alpha = temporal.update(visibility, now, dt)
-                coverage = composite(frame, texture, mesh, projected, alpha * vals['opacity'].get(),
-                                     points, flags['skin_blend'].get(), motion)
+                # The capture and inference workers share the clean source.
+                # Only allocate an output copy when there is ink to composite.
+                opacity = alpha * vals['opacity'].get()
+                coverage = 0.
+                if opacity > .002:
+                    frame = source_frame.copy()
+                    coverage = composite(frame, texture, mesh, projected, opacity, points,
+                                         flags['skin_blend'].get(), motion)
                 mode = 'Matched' if seq == good_result[0] else 'Flow'
                 if good_result[2] is None:
                     mode = 'Recovering'

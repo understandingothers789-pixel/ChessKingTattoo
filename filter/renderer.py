@@ -55,7 +55,7 @@ class Temporal:
     def hold_frame(self, now):
         # Leave the complete previous camera image on screen for a brief miss.
         # Returning False resumes live video even if the face has disappeared.
-        if self.last is not None and now - self.last <= .045:
+        if self.last is not None and self.alpha > .002 and now - self.last <= .045:
             return True
         self.reset()
         return False
@@ -63,9 +63,12 @@ class Temporal:
     def update(self, target, now, dt):
         if self.last is not None and now - self.last > .15:
             self.reset()
-        self.last = now
         # Geometry is already filtered in camera time. Only smooth reappearance.
-        gain = 1 - math.exp(-min(.1, max(.001, dt)) / .034)
+        # A stalled camera or dialog must not turn a long pause into a
+        # near-instant jump to full opacity on the first returning frame.
+        elapsed = min(dt, 1/60) if self.last is None else dt
+        self.last = now
+        gain = 1 - math.exp(-min(.1, max(.001, elapsed)) / .034)
         self.alpha = min(target, self.alpha + gain * (target - self.alpha))
         return self.alpha
 
