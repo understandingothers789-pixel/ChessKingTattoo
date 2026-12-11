@@ -226,24 +226,79 @@ class Pipeline:
         for t in self.threads:t.join(timeout=2)
     def snapshot(self):
         with self.lock:return self.frame,self.result,self.error,self.inferred
-    def capture(self):
-        a=self.args;cap=None
+    def camera_modes(self):
+        a = self.args
+        windows = sys.platform == 'win32'
+        primary = cv2.CAP_DSHOW if windows else cv2.CAP_ANY
+        requested = (a.width, a.height, a.fps)
+        modes = [(primary, requested)]
+        if a.fps > 30:
+            modes.append((primary, (a.width, a.height, 30)))
+        if a.width > 1280 and a.height > 720:
+            modes.append((primary, (1280, 720, min(a.fps, 30))))
+        modes.append((primary, None))
+        if windows:
+            modes.extend([(cv2.CAP_MSMF, requested), (cv2.CAP_MSMF, None)])
+        return modes
+
+    def stream(self, backend, mode):
+        names = {cv2.CAP_DSHOW: 'DirectShow', cv2.CAP_MSMF: 'Media Foundation'}
+        label = names.get(backend, 'automatic')
+        fmt = '%dx%d at %d fps' % mode if mode else 'device defaults'
+        print(f'Camera {self.args.camera}: trying {label}, {fmt}', flush=True)
+        cap = cv2.VideoCapture(self.args.camera, backend)
         try:
-            cap=cv2.VideoCapture(a.camera,cv2.CAP_DSHOW if sys.platform=='win32' else cv2.CAP_ANY)
             if not cap.isOpened():
-                cap.release();cap=cv2.VideoCapture(a.camera)
-            if not cap.isOpened():raise RuntimeError('Camera unavailable. Close other camera apps or try --camera 1.')
-            cap.set(cv2.CAP_PROP_FOURCC,cv2.VideoWriter_fourcc(*'MJPG'))
-            for k,v in [(cv2.CAP_PROP_FRAME_WIDTH,a.width),(cv2.CAP_PROP_FRAME_HEIGHT,a.height),(cv2.CAP_PROP_FPS,a.fps)]:cap.set(k,v)
+                print('Could not open camera.', flush=True)
+                return
+            if mode:
+                width, height, fps = mode
+                if backend != cv2.CAP_MSMF:
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+                cap.set(cv2.CAP_PROP_FPS, fps)
+            started = False
+            missed = 0
             while not self.stop.is_set():
-                ok,img=cap.read()
-                if not ok:raise RuntimeError('Camera stopped returning frames.')
-                now=time.monotonic();self.count+=1
-                with self.lock:self.frame=(self.count,now,img)
+                ok, img = cap.read()
+                if not ok or img is None or not img.size or img.ndim != 3 or img.shape[2] != 3:
+                    missed += 1
+                    if missed >= (6 if started else 12):
+                        print(f'No usable frames after {missed} reads.', flush=True)
+                        return
+                    self.stop.wait(.05)
+                    continue
+                missed = 0
+                now = time.monotonic()
+                if not started:
+                    print(f'Receiving {img.shape[1]}x{img.shape[0]} via {label}.', flush=True)
+                    started = True
+                self.count += 1
+                with self.lock:
+                    self.frame = (self.count, now, img)
                 self.wake.set()
-        except Exception as e:self.fail(e)
         finally:
-            if cap is not None:cap.release()
+            cap.release()
+
+    def capture(self):
+        try:
+            for backend, mode in self.camera_modes():
+                if self.stop.is_set():
+                    return
+                try:
+                    self.stream(backend, mode)
+                except cv2.error as error:
+                    print(f'Camera driver error: {error}', flush=True)
+                if self.stop.wait(.15):
+                    return
+            raise RuntimeError(
+                f'Camera {self.args.camera} could not sustain video. Close other webcam apps, '
+                'deactivate direct webcam sources in OBS, and check Windows camera privacy '
+                'settings for desktop apps. For another webcam try --camera 1.')
+        except Exception as error:
+            self.fail(error)
+
     def infer(self):
         try:
             import mediapipe as mp
@@ -294,6 +349,7 @@ def run():
     frame_count = prev_capture = prev_inferred = 0
     period = previous_render = time.monotonic()
     matched_until = 0.
+    tracking_shape = None
     def close():
         nonlocal alive;alive=False
     root.protocol('WM_DELETE_WINDOW',close)
@@ -380,6 +436,9 @@ def run():
             if error:raise RuntimeError(error)
             if result is not None and result[0]!=last_result:
                 last_result, ts, raw, angles, _, _, _ = result
+                if tracking_shape is not None and result[6].shape != tracking_shape:
+                    calibrate()
+                tracking_shape = result[6].shape
                 if raw is None or angles is None or now-ts>.15:
                     samples=[]
                     good_result=None
