@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title Chess Potter Live Filter 5.0
+title ChessKingTattoo 5.0.3
 cd /d "%~dp0" || goto folder_error
 if not exist "app.py" goto folder_error
 
@@ -23,7 +23,7 @@ if not defined PY_EXE (
 )
 if not defined PY_EXE goto python_error
 
-echo Starting Chess Potter Live Filter 5.0 at 1080p / 60 FPS...
+echo Starting ChessKingTattoo 5.0.3 at 1080p / 60 FPS...
 "%PY_EXE%" %PY_ARGS% app.py --obs-bridge --no-preview --width 1920 --height 1080 --fps 60 --tracking-fps 60 --tracking-width 768
 set "APP_EXIT=%ERRORLEVEL%"
 if "%APP_EXIT%"=="0" exit /b 0
@@ -40,7 +40,7 @@ if not errorlevel 1 set "PY_EXE=%~1"
 exit /b 0
 
 :folder_error
-echo Place this launcher inside the Chess Potter 5.0 folder, next to app.py.
+echo Place this launcher inside the ChessKingTattoo-5.0.3 folder, next to app.py.
 pause
 exit /b 1
 

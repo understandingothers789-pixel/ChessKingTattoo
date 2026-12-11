@@ -12,13 +12,13 @@ except ImportError:
 from geometry import load_prop
 from pose3d import absolute_angles, rigid_fit, span
 from motion import Adaptive, motion_bridge
-from settings import DEFAULT, RANGES, load, save, normalize, reset_one
+from settings import VERSION, PRESET, DEFAULT, RANGES, load, save, normalize, reset_one
 from forehead import make_decal
 from renderer import projection, Temporal, composite, filter_texture
 BASE=Path(__file__).resolve().parent
 MODEL=BASE/'face_landmarker.task'
 MODEL_URL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
-WINDOW='Chess Potter - Clean Camera'
+WINDOW=f'ChessKingTattoo {VERSION} - Clean Camera'
 
 def enable_dpi_awareness():
     """Set physical-pixel coordinates before creating any Tk windows on Windows."""
@@ -325,7 +325,7 @@ class Pipeline:
         except Exception as e:self.fail(e)
 
 def run():
-    p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Render only AI-matched frames; lower FPS but no inter-frame flow approximation.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the V4.9 JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Render only AI-matched frames; lower FPS but no inter-frame flow approximation.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
     if args.obs_bridge and args.browser_feed:p.error('Choose either native shared memory or browser fallback.')
     args.obs_bridge=not args.browser_feed
     if args.obs_bridge and sys.platform!='win32':p.error('OBS shared memory bridge requires Windows')
@@ -334,7 +334,7 @@ def run():
         print('Downloading official Google MediaPipe face model...',flush=True);tmp=MODEL.with_suffix('.part');urllib.request.urlretrieve(MODEL_URL,tmp);tmp.replace(MODEL)
     cfg,source=load(BASE)
     enable_dpi_awareness()
-    root=tk.Tk();root.title('Chess Potter - Filter Controls');root.resizable(False,False)
+    root=tk.Tk();root.title(f'ChessKingTattoo {VERSION} - Filter Controls');root.resizable(False,False)
     panel=ttk.Frame(root,padding=14);panel.pack(fill='both',expand=True)
     vals={k:tk.DoubleVar(value=cfg[k]) for k in RANGES};flags={k:tk.BooleanVar(value=cfg[k]) for k in ['enabled','mirror','skin_blend','mesh']}
     status=tk.StringVar(value='Starting camera...');notice=tk.StringVar(value='Loaded '+source if source else 'Factory defaults (no saved preset yet)')
@@ -374,7 +374,7 @@ def run():
         except (ValueError,OSError):use_prop(DEFAULT['prop']);return False
         return True
     def save_settings():
-        try:save(BASE,get_cfg());notice.set('Saved preset to settings_v46.json.')
+        try:save(BASE,get_cfg());notice.set(f'Saved preset to {PRESET}.')
         except OSError as e:messagebox.showerror('Save failed',str(e))
     def restore():
         d,src=load(BASE)
@@ -397,7 +397,7 @@ def run():
         filt.reset()
         temporal.reset()
         notice.set('Face camera straight and hold still.')
-    ttk.Label(panel,text='CHESS POTTER | LIVE KING V5.0',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
+    ttk.Label(panel,text=f'ChessKingTattoo {VERSION}',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
     labels=['Horizontal offset','Vertical offset','King size','Opacity','Rotation offset','Smoothing']
     for row,((k,(lo,hi)),label) in enumerate(zip(RANGES.items(),labels),1):
         ttk.Label(panel,text=label).grid(row=row,column=0,sticky='w');ttk.Scale(panel,from_=lo,to=hi,variable=vals[k],length=190).grid(row=row,column=1,padx=8,pady=4)

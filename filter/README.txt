@@ -1,4 +1,4 @@
-CHESS POTTER LIVE FILTER V5.0 — NATIVE CAMERA DEVELOPMENT BUILD
+CHESS POTTER LIVE FILTER 5.0.3 — NATIVE CAMERA DEVELOPMENT BUILD
 Windows x64; target OBS Studio 33.x (installed, non-portable by default).
 
 IMPORTANT: This package contains complete Python application and C source code
@@ -24,7 +24,7 @@ WHAT CHANGED
   for up to 45 ms. Sustained loss clears the tattoo.
 - For an existing V5 native OBS setup, extract into a separate folder, close
   the old filter and run Start_Filter.cmd. Keep your existing OBS source.
-  Copy your personal settings_v46.json into the new folder before launch if
+  Copy your previous preset into the new folder as settings_v5.0.3.json if
   you want to reuse a customized preset. Face forward and hold still until
   calibration finishes. Enable Curved forehead tracking in the controls.
   To compare matched frames only, use Start_Filter.cmd --sync.
@@ -41,7 +41,7 @@ and internet to fetch the OBS SDK dependencies. The template currently targets
 OBS SDK 31.1.1; that is the template's SDK, not a downgrade of your installed
 OBS. Actual compatibility with your OBS 33 installation must be verified.
 
-1. Extract the complete V5.0 ZIP to Downloads (or a permanent folder).
+1. Extract the complete 5.0.3 ZIP to Downloads (or a permanent folder).
 2. Open CMD in that folder. Run:
    Build_Native_Plugin.cmd
    The script clones the official template in native_obs/_build_template, copies
@@ -64,19 +64,19 @@ OBS. Actual compatibility with your OBS 33 installation must be verified.
 
 SECOND: LAUNCH
 Close other camera apps and direct camera sources (including OBS Normal). In
-CMD in the V5.0 folder, run:
+CMD in the 5.0.3 folder, run:
    Start_Filter.cmd --no-preview
 The launcher reuses a sibling V4.6 venv if available. Otherwise it creates a
 local Python environment and installs the existing requirements.
 Optional preview: Start_Filter.cmd
-Manual command from V5.0 folder using the existing V4.6 environment:
+Manual command from 5.0.3 folder using the existing V4.6 environment:
    "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" app.py --width 1920 --height 1080 --fps 60 --tracking-fps 60 --tracking-width 768 --no-preview
 No added dependency is needed for the native Python sender. Close the filter
 before switching to the Normal collection, so only one app opens the webcam.
 Face forward for calibration and save settings explicitly as before.
 
 THIRD: SMOKE TEST BEFORE RECORDING
-- For a webcam-free check, close the filter, then run from V5.0:
+- For a webcam-free check, close the filter, then run from 5.0.3:
   "..\Chess_Potter_Live_Filter_4_6_Standalone\.venv\Scripts\python.exe" native_obs\test_camera.py
 - Add the native source in OBS. Check red/green/blue/white corners and the moving
   yellow circle. Press Ctrl+C in the test and check the source clears promptly;

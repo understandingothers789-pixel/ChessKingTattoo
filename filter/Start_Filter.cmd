@@ -7,10 +7,10 @@ if not errorlevel 1 goto own
 py -3.11 -m venv .venv
 if errorlevel 1 goto fail
 :own
-if exist ".venv\installed-4.6" goto run
+if exist ".venv\installed-5.0.3" goto run
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto fail
-echo installed>".venv\installed-4.6"
+echo installed>".venv\installed-5.0.3"
 :run
 ".venv\Scripts\python.exe" app.py %*
 exit /b %errorlevel%
