@@ -1,50 +1,56 @@
-ChessKingTattoo 6.0.6 Windows package verification on Linux
+ChessKingTattoo 6.0.7 Windows package verification on Linux
 
 Extracted ZIP checks
 - Verified the ZIP, versioned filenames, launcher --help, model and preset.
-  Compiled the bundled Python sources. All four PNGs match 6.0.5.
+  Compiled the bundled Python sources. All four PNGs match 6.0.6.
   pip check passed.
-- python -m unittest discover ran 58 tests successfully. GCC C17 compiled
-  the native shared memory protocol test and its checks passed.
-- Both default and --sync mode reached Front locked with a moving portrait
-  in a simulated 1080p camera, real MediaPipe, simulated GUI and localhost
-  JPEG output. Both runs cycled through all four designs.
+- python -m unittest discover ran 61 tests successfully. New checks cover
+  stationary skin followed by a sudden pan, weak detail, moving shade
+  without skin texture and clearing the fallback after a reset.
+- The native shared memory protocol test compiled under GCC C17 and passed.
+- Both default and --sync mode reached Front locked in a 1080p simulation
+  with a moving portrait, real MediaPipe, mock GUI, all four designs and
+  the localhost JPEG feed.
 
-Visibility
-- The simulated face turned toward either side with the king on the visible
-  temple. At 85 degrees, the old angle rule gave zero opacity. In 6.0.6
-  opacity stayed above 95 percent at 75, 82, 86, 89 and 90 degrees when
-  supplied a valid pose. Ink still cleared at 108 degrees and when the
-  tattooed side turned away in the 60 degree far temple test.
-- The cross test isolates the top 1/14 of the original king. With the
-  forehead outline lowered 10 pixels and a 6 sample upward skin correction,
-  the mask passed less than 1 percent of that ink in 6.0.5 and over 98
-  percent in 6.0.6 at 0, 35 and 70 degrees. The texture and size are the
-  same. The test uses a 200 pixel distance between outer eye corners.
-- On 24 simulated returns from turns with 10 pixels of injected pose error,
-  the 95th percentile error of the rendered ink centroid fell from 0.709
-  to 0.039 pixels. Clipping can move this centroid even when the projected
-  center is correct. The separate checks/turn.py geometry results remained
-  the same, including 2.683 pixels of center error on the far side at
-  30 to 45 degrees. These measurements use generated skin and known poses.
+Uneven lighting and curvature
+Run python checks/shading.py from the repository root. Supply the extracted
+6.0.6 folder as an argument for comparison. Each 160 frame replay assigns
+a steeper, rounder surface to the simulated skin than to the tracker.
+The test varies noise, lighting, motion and the error in the estimated pose.
+It measures three points on the projected king against the known skin
+position. The numbers below are the RMS change in position error between
+consecutive frames, in pixels, after the first 20 frames. Lower is better.
 
-Detection and timing
-- A simulated six frame sequence of invalid face geometry kept the moving
-  ink visible through optical flow. Separate cases check that prolonged
-  loss clears the ink, and reject distant faces and stale retry coordinates.
-- In a 130 frame portrait stress run with artificial horizontal compression,
-  rotation and darkening, the video detector missed frames 58 through 80.
-  Retrying the same frame recovered detections on frames 75 through 80.
-  Both detectors missed the most severely distorted part of this replay.
-- Forced retries on a stationary portrait at five nonzero brightness levels
-  detected the face in 50 of 50 attempts and in zero of ten blank frames.
-  Successful retries took about 12 to 13 ms each here. The additional model
-  stays loaded and runs inference only on a recent miss.
-- A separate paced 1080p portrait run with no preview and the browser feed
-  recorded a median 17 ms interval between outputs and 26.6 ms at the
-  95th percentile. These are delivery intervals on the Linux test host.
+                              6.0.6                    6.0.7
+                        Top   Center  Base       Top   Center  Base
+Still                  0.484  0.423  0.441      0.108  0.079  0.125
+Small movement         0.059  0.042  0.069      0.043  0.043  0.048
+Moving shadow          0.371  0.322  0.345      0.154  0.128  0.169
+Dim                    0.711  0.636  0.621      0.242  0.202  0.295
+Turn                   0.288  0.200  0.213      0.104  0.092  0.129
+Shaded turn            0.698  0.627  0.621      0.238  0.162  0.243
+Very little texture    1.367  1.235  1.159      1.178  1.036  1.100
 
-Live verification
-The angle checks assume a valid pose. They cannot predict how far a real webcam
-can follow a face. Windows camera drivers, native OBS output, latency and the
-actual hairline still need a live recording. See the 20 second check in README.txt.
+On the shaded turn, 95th percentile center error decreased from 0.927
+to 0.554 px. Some alignment error remains at the base (1.625 px). With
+very little texture, the filter found a skin match in 92 of 160 frames,
+up from zero, and center error at the 95th percentile was still 2.258 px.
+The separate checks/turn.py test showed 2.675 px center error at the
+95th percentile when the temple turned away at 30 to 45 degrees.
+
+A separate portrait replay with recorded landmarks and simulated moving
+shade gave smaller changes. RMS center jitter with the portrait held still
+fell from 0.061 to 0.031 px. During a pan it went from 0.081 to 0.079 px.
+During roll, 95th percentile center error rose from 0.233 to 0.238 px.
+
+Performance and limitations
+Skin tracking took about 1 ms per frame in most shading cases (median).
+With very little detail the median rose from 0.26 to 1.58 ms as the extra
+matching pass ran. A paced 1080p portrait run with the browser feed and no
+preview had a median output interval of 16.99 ms and 27.85 ms at the
+95th percentile. These timings apply to the Linux test machine.
+
+The simulations do not establish stability on an individual face. A live
+Windows webcam and native OBS recording are still needed to evaluate
+appearance, actual frame rate and latency. See the recording check in
+README.txt.

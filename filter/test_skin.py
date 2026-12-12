@@ -116,7 +116,7 @@ class SkinTest(unittest.TestCase):
         for _ in range(6):
             self.frame()
         reference = self.tracker.views[0, 0]
-        with patch('skin._extract', side_effect=[reference, np.flipud(reference)]):
+        with patch('skin._extract', side_effect=[reference, np.flipud(reference), np.flipud(reference)]):
             self.frame(yaw=32.)
         self.assertEqual(self.tracker.status, 'Pose only')
         self.assertFalse(self.tracker.pending)
@@ -138,6 +138,52 @@ class SkinTest(unittest.TestCase):
         bands = np.tile(np.arange(SIZE, dtype=np.float32) % 4 * 10, (SIZE, 1))
         self.assertIsNone(displacement(bands, bands))
         self.assertIsNone(FrontalAnchor(bands).register(bands))
+        self.assertIsNone(FrontalAnchor(bands, soft=True).register(bands))
+
+    def test_grain_and_a_moving_shadow_alone_cannot_calibrate(self):
+        rng = np.random.default_rng(987)
+        x = np.arange(340)
+        for i in range(30):
+            shade = 95 + 40*np.tanh((x - 170 + i/2)/18)
+            self.image = np.uint8(shade + rng.normal(0, 2., self.image.shape))
+            self.frame()
+        self.assertFalse(self.tracker.views)
+
+    def test_dim_texture_fallback_and_reset(self):
+        for _ in range(6):
+            self.frame()
+        original = self.tracker.views[0, 0].copy()
+        with patch.object(self.tracker.frontal, 'register', return_value=None):
+            pose = self.frame(error=(4., -2.))
+            self.assertTrue(self.tracker.front_locked)
+            np.testing.assert_allclose(pose.center, self.center, atol=.2)
+            self.assertIn((0, 0), self.tracker.soft_anchors)
+            self.frame(blank=True)
+            self.assertFalse(self.tracker.front_locked)
+            self.assertIsNone(self.tracker.previous_pose)
+        np.testing.assert_array_equal(original, self.tracker.views[0, 0])
+        self.tracker.reset()
+        self.assertFalse(self.tracker.soft_anchors)
+
+    def test_dim_stationary_skin_then_sudden_pan(self):
+        self.patch.samples = np.array([[0., -.22, 0.], [0., .22, 0.]])
+        rng = np.random.default_rng(337)
+        detail = (self.image.astype(float)-self.image.mean())/self.image.std()
+        shade = .75 + .22*np.tanh((170-np.arange(340))/24)
+        errors = []
+        for i in range(70):
+            gray = (150 + 1.65*detail)*shade + rng.normal(0., 1.75, detail.shape)
+            self.image = np.uint8(gray)
+            shift = rng.normal(0., .65, 2) if i >= 6 else np.zeros(2)
+            pose = self.frame(error=shift)
+            if i >= 10:
+                errors.append(pose.samples - self.center)
+        jitter = np.sqrt(np.mean(np.sum(np.diff(errors, axis=0)**2, axis=2), axis=0))
+        self.assertLess(max(jitter), .32, jitter)
+        self.assertTrue(self.tracker.front_locked)
+        self.image = np.roll(self.image, 7, axis=1)
+        moved = self.frame(error=(7., 0.))
+        np.testing.assert_allclose(moved.center, self.center + [7., 0.], atol=.45)
 
     def test_front_reacquires_after_repeated_alternating_turns(self):
         for _ in range(6):

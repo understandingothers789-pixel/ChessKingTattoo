@@ -73,10 +73,20 @@ def _extract(frame, grid, projected):
     return cv2.GaussianBlur(gray, (5, 5), .85) - cv2.GaussianBlur(gray, (15, 15), 3.)
 
 
+def _soft(patch):
+    """Suppress camera grain and balance local contrast across the temple."""
+    smooth = cv2.GaussianBlur(patch, (7, 7), 1.15)
+    power = cv2.boxFilter(smooth*smooth, -1, (17, 17))
+    return smooth / np.sqrt(power + .16)
+
+
 class FrontalAnchor:
     """Register a fixed skin view with the current surface patch."""
 
-    def __init__(self, reference):
+    def __init__(self, reference, soft=False):
+        self.soft = soft
+        if soft:
+            reference = _soft(reference)
         # Leave a 16-sample margin for recovering after a bad pose estimate.
         # Clip very strong edges so hair or a moving eyebrow cannot dominate.
         self.limit = max(2., 3. * float(np.median(np.abs(reference))) * 1.48)
@@ -91,14 +101,19 @@ class FrontalAnchor:
         gy = cv2.Scharr(patch, -1, 0, 1, scale=1/32)[16:80, 16:80]
         jac = np.stack([gx, gy, gx*x, gy*x, gx*y, gy*y]).reshape(6, -1)
         gram = jac @ jac.T
-        prior = np.diag([.02, .02, 12., 12., 12., 12.]) * max(1., gram[0,0]+gram[1,1])
+        # The grain-suppressed pass has less detail to constrain a change
+        # of shape. Prefer translation unless the texture supports a warp.
+        shape_penalty = 65. if soft else 12.
+        prior = np.diag([.02, .02] + [shape_penalty]*4) * max(1., gram[0,0]+gram[1,1])
         self.solve = np.linalg.solve(gram + prior, jac).astype(np.float32)
 
     def register(self, patch):
+        if self.soft:
+            patch = _soft(patch)
         current = np.clip(patch, -self.limit, self.limit)
         scores = cv2.matchTemplate(current, self.template, cv2.TM_CCOEFF_NORMED)
         _, peak, _, (i, j) = cv2.minMaxLoc(scores)
-        if peak < .48 or min(i, j) == 0 or max(i, j) == 32:
+        if peak < (.38 if self.soft else .48) or min(i, j) == 0 or max(i, j) == 32:
             return None
         shift = np.array([i-16 + _peak(*scores[j, i-1:i+2]),
                           j-16 + _peak(*scores[j-1:j+2, i])])
@@ -126,17 +141,20 @@ class FrontalAnchor:
         a, b = quadrants(self.template), quadrants(aligned)
         energy = np.sqrt((a*a).sum(1) * (b*b).sum(1))
         quality = (a*b).sum(1) / np.maximum(energy, 1e-6)
-        if (quality > .55).sum() < 3 or quality.mean() < .58:
+        threshold = .40 if self.soft else .55
+        if (quality > threshold).sum() < 3 or quality.mean() < threshold + .03:
             return None
         return shift, linear - np.eye(2), float(quality.mean())
 
     def residual(self, patch):
         """Check the corrected surface against fresh camera samples."""
+        if self.soft:
+            patch = _soft(patch)
         aligned = np.clip(patch[16:80, 16:80], -self.limit, self.limit)
         aligned *= self.norm / max(1e-6, cv2.norm(aligned))
         error = self.template - aligned
         step = self.solve @ error.ravel()
-        if (cv2.norm(error) > .92*self.norm or np.linalg.norm(step[:2]) > .60
+        if (cv2.norm(error) > (1.07 if self.soft else .92)*self.norm or np.linalg.norm(step[:2]) > .60
                 or np.linalg.norm(step[2:]) > .025):
             return None
         return step[:2], step[2:].reshape(2, 2)
@@ -151,6 +169,25 @@ def _correct(surface, projected, tangent, offset, deformation):
     return Projection(center, basis, surface.samples @ basis + center, projected.outline)
 
 
+def _steady(surface, previous, current, quality, dt):
+    """Stabilize the corrected center and shape independently in camera pixels."""
+    noise = fade(quality, .48, .93)
+    travel = np.linalg.norm(current.center - previous.center)
+    change = surface.samples @ (current.basis - previous.basis)
+    edge = np.linalg.norm(change, axis=1).max()
+    # Subpixel noise around a fixed patch should settle. A pan should
+    # release position immediately without shaking the cross or base.
+    pos_tau = (.045 + .015*noise) * fade(travel, .04, .12 + .37*noise)
+    still = fade(travel, .18, .65)
+    shape_tau = (.03 + .09*noise) * fade(edge, .07, .32 + .93*noise)
+    shape_tau *= .12 + 1.28*still
+    pos_weight = math.exp(-dt / pos_tau) if pos_tau else 0.
+    shape_weight = math.exp(-dt / shape_tau) if shape_tau else 0.
+    center = current.center + pos_weight * (previous.center - current.center)
+    basis = current.basis + shape_weight * (previous.basis - current.basis)
+    return Projection(center, basis, surface.samples @ basis + center, current.outline)
+
+
 class SkinTracker:
     """Small view library anchored to one location, independent of the artwork."""
 
@@ -162,6 +199,7 @@ class SkinTracker:
         self.views = {}
         self.frontal = None
         self.side_anchors = {}
+        self.soft_anchors = {}
         self.pending = []
         self.pending_key = None
         self.surface = None
@@ -219,6 +257,10 @@ class SkinTracker:
             # A single sharp frame can correlate with its own four-frame
             # average even when all the preceding images were blank.
             shift = displacement(self.pending[0], patch)
+            if shift is None:
+                result = FrontalAnchor(self.pending[0], soft=True).register(patch)
+                if result is not None:
+                    shift = result[0]
             if shift is None or np.linalg.norm(shift) > 2.:
                 self.pending.clear()
                 shift = np.zeros(2)
@@ -227,7 +269,8 @@ class SkinTracker:
         if len(self.pending) == 4:
             candidate = np.mean(self.pending, axis=0)
             self.pending.clear()
-            if displacement(candidate, aligned) is not None:
+            if (displacement(candidate, aligned) is not None or
+                    (key == (0, 0) and FrontalAnchor(candidate, soft=True).register(aligned) is not None)):
                 self.views[key] = candidate
 
     def _register(self, frame, surface, projected, tangent, patch, view, facing):
@@ -274,6 +317,13 @@ class SkinTracker:
                 self.active_view = k
                 return direct, None
         if facing > .38:
+            for k in dict.fromkeys([(0, 0), *nearby]):
+                if k not in self.soft_anchors:
+                    self.soft_anchors[k] = FrontalAnchor(self.views[k], soft=True)
+                direct = fit(self.soft_anchors[k])
+                if direct is not None:
+                    self.active_view = k
+                    return direct, None
             for k in nearby:
                 shift = displacement(self.views[k], patch)
                 if shift is not None:
@@ -324,22 +374,19 @@ class SkinTracker:
         self.front_locked = direct is not None and self.active_view == (0, 0) and view_distance < 1.30
         if direct is not None:
             self.last_match = now
-            # A well-supported correction cancels this frame's model error.
-            # Don't blend it with the offset left over from a sideways view.
-            trust = 1 - fade(quality, .60, .90)
-            target = deformation
-            # When the model is already steady, reject camera grain in the
-            # residual. A return from a turn or real motion releases this gate.
-            quiet = 0.
+            # A real pan or roll moves both the model and the skin. Dampen
+            # small changes to their relative alignment in that case only.
+            # If the model jumps under steady skin, cancel it immediately.
+            weight = 0.
             if self.previous_pose is not None:
-                last_center, last_tangent = self.previous_pose
-                travel = (np.linalg.norm(projected.center - last_center)
-                          + .2*np.linalg.norm(tangent - last_tangent))
-                change = np.linalg.norm(match-self.offset) + 24*np.linalg.norm(target-self.deformation)
-                quiet = fade(travel, .01, .075) * fade(change, .14, .45)
-            gain = 1 - math.exp(-dt/(.003 + .023*(1-trust) + .115*quiet))
-            self.offset += (match - self.offset) * gain
-            self.deformation += (target - self.deformation) * gain
+                measured = _correct(surface, projected, tangent, match, deformation)
+                travel = np.linalg.norm(measured.center - self.previous_pose.center)
+                moving = 1 - fade(travel, .30, .85)
+                consistent = fade(np.linalg.norm(match-self.offset), .7, 2.)
+                tau = .003 + .023 * fade(quality, .60, .90)
+                weight = moving * consistent * math.exp(-dt / tau)
+            self.offset = match + weight * (self.offset - match)
+            self.deformation = deformation + weight * (self.deformation - deformation)
             self.status = 'Skin locked'
         elif match is not None:
             self.last_match = now
@@ -363,7 +410,6 @@ class SkinTracker:
             self.status = 'Pose only' if self.views else 'Face forward to learn skin'
         if direct is None:
             self.deformation *= math.exp(-dt/.044)
-        self.previous_pose = (projected.center, tangent) if direct is not None else None
         frontal = not self.views and view_distance < .4
         can_learn = learn and not recovering and patch is not None and facing > .38
         if can_learn:
@@ -379,4 +425,8 @@ class SkinTracker:
                 self._learn(key, patch, np.zeros(2) if frontal else match)
         else:
             self.pending.clear()
-        return _correct(surface, projected, tangent, self.offset, self.deformation)
+        result = _correct(surface, projected, tangent, self.offset, self.deformation)
+        if direct is not None and self.previous_pose is not None:
+            result = _steady(surface, self.previous_pose, result, quality, dt)
+        self.previous_pose = result if direct is not None else None
+        return result
