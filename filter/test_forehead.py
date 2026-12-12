@@ -140,6 +140,55 @@ class ForeheadTest(unittest.TestCase):
         self.assertLess(ink(-40), .6 * frontal)
         self.assertEqual(ink(-60), 0)
 
+    def test_visible_temple_survives_profile_on_either_side(self):
+        texture = filter_texture(self.asset, 90)
+        for direction in (-1, 1):
+            surface = make_decal(self.face, self.asset.shape, direction*self.placement[0],
+                                 *self.placement[1:])
+            for degrees in (75, 82, 86, 89, 90):
+                face = self.rotate(direction*degrees)
+                fit = rigid_fit(self.face, face)
+                pose, alpha, _ = projection(surface, self.face, face, fit, (90., 12.))
+                self.assertGreater(alpha, .95, (direction, degrees))
+                image = np.full((480, 640, 3), 160, np.uint8)
+                coverage = composite(image, texture, surface, pose, alpha, face)
+                self.assertGreater(coverage, .85)
+                self.assertGreater(np.count_nonzero(image != 160), 300)
+            # Even a well-formed fit cannot keep drawing behind the head.
+            face = self.rotate(direction*108)
+            fit = rigid_fit(self.face, face)
+            self.assertEqual(projection(surface, self.face, face, fit)[1], 0.)
+
+    def test_top_of_cross_survives_skin_alignment_above_short_oval(self):
+        # Move the upper landmark arc down to simulate a low detected hairline.
+        from pose3d import UPPER
+        from skin import _correct
+        ref = self.face.copy()
+        ref[UPPER, 1] += 10.
+        texture = filter_texture(self.asset, 90)
+        # Isolate the very top of the actual PNG. Overall coverage can stay
+        # above 95 percent even when the cross has disappeared.
+        texture[len(texture)//14:] = 0.
+        surface = make_decal(ref, self.asset.shape, *self.placement)
+        for yaw in (0., 35., 70.):
+            rotation = cv2.Rodrigues(np.radians([0., yaw, 0.]))[0]
+            points = (ref - self.pivot) @ rotation + self.pivot
+            fit = rigid_fit(ref, points)
+            pose, alpha, _ = projection(surface, ref, points, fit)
+            tangent = pose.basis[:2] + np.outer(surface.slope, pose.basis[2])
+            pose = _correct(surface, pose, tangent, np.array([0., -6.]), np.zeros((2, 2)))
+            image = np.full((480, 640, 3), 160, np.uint8)
+            coverage = composite(image, texture, surface, pose, alpha, points)
+            self.assertGreater(coverage, .98)
+            self.assertGreater(np.count_nonzero(image != 160), 30)
+
+    def test_depth_noise_keeps_a_good_screen_fit_but_rejects_bad_geometry(self):
+        face = self.rotate(40)
+        face[:, 2] += np.where(np.arange(len(face)) % 2, 21., -21.)
+        self.assertGreater(self.project(face)[1], .8)
+        face[:, 0] += np.where(np.arange(len(face)) % 2, 70., -70.)
+        self.assertIsNone(rigid_fit(self.face, face))
+
     def test_near_side_stays_visible_with_noisy_depth_and_downward_tilt(self):
         rotation = cv2.Rodrigues(np.array([-.35, 0., 0.]))[0]
         face = (self.rotate(60) - self.pivot) @ rotation + self.pivot

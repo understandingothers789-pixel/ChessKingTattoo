@@ -1,16 +1,16 @@
-CHESSKINGTATTOO 6.0.5 FOR WINDOWS X64
+CHESSKINGTATTOO 6.0.6 FOR WINDOWS X64
 
 START WITH AN EXISTING NATIVE OBS SOURCE
 Keep Windows Smart App Control enabled. Close the previous filter and any
 other app using the webcam. Keep your Chess Potter Live Camera source in OBS.
 Extract the whole ZIP. Open the folder containing app.py in File Explorer.
 To keep custom settings, copy your old preset into the new folder under the
-name settings_v6.0.5.json before launching. The included preset uses Original.
+name settings_v6.0.6.json before launching. The included preset uses Original.
 
 Type cmd in the Explorer address bar and press Enter. Run this command even
 if double-clicking Python files opens an editor.
 
-   py -3.12 Start_ChessKingTattoo_v6.0.5.py
+   py -3.12 Start_ChessKingTattoo_v6.0.6.py
 
 The launcher can reuse your existing installation or set up dependencies
 with Python 3.12 x64. If you already use the older Downloads environment,
@@ -43,17 +43,17 @@ Load skin profile after restoring the same placement. Delete the saved profile
 at %USERPROFILE%\.ChessKingTattoo\forehead.npz to remove it from disk.
 If you prefer to keep the patches in memory only, skip Save skin profile.
 
-WHAT CHANGED IN 6.0.5
-The king can now follow changes in angle and size using skin detail even
-when you turn or look down. The filter checks the original forehead patch
-first, then tries nearby learned views if needed. It resamples the skin
-in the same camera frame to check the correction. This spends a little
-more CPU on the forehead without buffering another frame.
+WHAT CHANGED IN 6.0.6
+The filter checks which way the tattooed skin faces as you turn. The
+king can remain visible in profile on the side facing the camera. The
+forehead mask leaves extra room for the cross above the king. Skin that
+turns out of sight still loses the ink.
 
-For the first run, calibrate again and let the filter learn fresh side
-views. Older saved profiles remain compatible. When skin texture is too
-compressed or blurry to match, the face model takes over. Keep the same
-native OBS source. If you need CPU headroom, try --no-preview first.
+When the main tracker misses your face, a second detector examines the
+area around your recent position in the same camera frame. It can brighten
+that area for detection. Your video keeps its original lighting. This
+retry uses extra CPU during a miss and stops after 350 ms without a face.
+A poor pose estimate can now use the same recovery as a missed detection.
 
 During a face detection gap, verified upper-face motion can cover 180 ms.
 Recovering with skin means at least four patch matches agree against a
@@ -64,10 +64,11 @@ clear on a long downward glance if the camera loses the face.
 
 RECORDING CHECK
 Record 20 seconds in OBS with your normal lighting, glasses and framing.
-Hold still for 4 seconds. Turn left, face forward, turn right and face
-forward again. Repeat, then glance down and back up. Finish by leaving the
-frame. Check the cross and base against nearby skin features when you
-return to the same angle, even if you have moved in the camera frame.
+Hold still for 4 seconds. Turn left and face forward. Turn right and hold
+for two seconds. Face forward again, then glance down and back up.
+Finish by leaving the frame. Check that the cross stays whole while the
+skin is visible. Compare its position and the base against nearby skin
+features each time you return to the same angle.
 Review at 100% size. Aim for less than 2 pixels of drift at 1080p in 95%
 of those comparisons. Watch for shimmer, sudden jumps, disappearing ink
 and any ink left behind when you leave. Check output FPS and lip sync.
@@ -79,7 +80,7 @@ includes source for the native plugin. A compiled DLL is not included.
 For a browser source without a build, run the following command and set
 the OBS Browser Source URL to http://127.0.0.1:8765/ at the camera resolution.
 
-   py -3.12 Start_ChessKingTattoo_v6.0.5.py --browser-feed --no-preview
+   py -3.12 Start_ChessKingTattoo_v6.0.6.py --browser-feed --no-preview
 
 Browser mode uses localhost JPEG. Native mode uses shared memory and sends
 video only. Use your existing microphone in OBS.
@@ -93,7 +94,7 @@ and Windows SDK 10.0.22621, Python 3.12 (or existing V4.6 virtual environment),
 and internet to fetch the OBS SDK dependencies. The script prints the template commit and SDK version.
 Verify the resulting plugin with your OBS installation.
 
-1. Extract the complete 6.0.5 ZIP to Downloads (or a permanent folder).
+1. Extract the complete 6.0.6 ZIP to Downloads (or a permanent folder).
 2. Open CMD in that folder. Run:
    py -3.12 native_obs\build_plugin.py
    The script clones the official template in native_obs/_build_template, copies

@@ -1,62 +1,50 @@
-ChessKingTattoo 6.0.5 Windows package verification on Linux
+ChessKingTattoo 6.0.6 Windows package verification on Linux
 
-Package checks
-- Extracted the ZIP, checked filenames against the previous manifest and
-  confirmed all four PNGs match 6.0.4. Compiled the bundled Python sources
-  and ran the versioned launcher with --help. pip check passed.
-- python -m unittest discover ran 51 tests. New cases cover first turns
-  and nods with scale and rotation error, learned side-view recovery,
-  rejection of inconsistent camera samples and protection of the recovery
-  reference when the forehead is almost edge-on.
-- GCC C17 compiled the shared-memory protocol test and its checks passed.
-- With a simulated 1080p camera and GUI, the real MediaPipe tracker and
-  localhost JPEG feed reached Front locked in both default and --sync modes.
+Extracted ZIP checks
+- Verified the ZIP, versioned filenames, launcher --help, model and preset.
+  Compiled the bundled Python sources. All four PNGs match 6.0.5.
+  pip check passed.
+- python -m unittest discover ran 58 tests successfully. GCC C17 compiled
+  the native shared memory protocol test and its checks passed.
+- Both default and --sync mode reached Front locked with a moving portrait
+  in a simulated 1080p camera, real MediaPipe, simulated GUI and localhost
+  JPEG output. Both runs cycled through all four designs.
 
-Turn check
-From the repository root with dependencies installed, run
-  python checks/turn.py
-To compare, supply the old extracted folder containing app.py as an argument.
-The check paints synthetic texture on a curved surface with 200 pixels
-between the outer eye corners. It injects camera noise and errors in model
-rotation, scale and position during a 0 to 45 degree turn and return.
-It measures three points on the projected king against the known surface
-before compositing. Values include frames with no direct texture match.
+Visibility
+- The simulated face turned toward either side with the king on the visible
+  temple. At 85 degrees, the old angle rule gave zero opacity. In 6.0.6
+  opacity stayed above 95 percent at 75, 82, 86, 89 and 90 degrees when
+  supplied a valid pose. Ink still cleared at 108 degrees and when the
+  tattooed side turned away in the 60 degree far temple test.
+- The cross test isolates the top 1/14 of the original king. With the
+  forehead outline lowered 10 pixels and a 6 sample upward skin correction,
+  the mask passed less than 1 percent of that ink in 6.0.5 and over 98
+  percent in 6.0.6 at 0, 35 and 70 degrees. The texture and size are the
+  same. The test uses a 200 pixel distance between outer eye corners.
+- On 24 simulated returns from turns with 10 pixels of injected pose error,
+  the 95th percentile error of the rendered ink centroid fell from 0.709
+  to 0.039 pixels. Clipping can move this centroid even when the projected
+  center is correct. The separate checks/turn.py geometry results remained
+  the same, including 2.683 pixels of center error on the far side at
+  30 to 45 degrees. These measurements use generated skin and known poses.
 
-95th percentile error in pixels, ordered top / center / base
-View and absolute yaw             6.0.4                   6.0.5
-Near side, 15-30 degrees          0.429  0.141  0.489     0.075  0.039  0.080
-Near side, 30-45 degrees          0.605  0.321  0.549     0.085  0.070  0.084
-Near, less contrast, 30-45        0.691  0.322  0.568     0.131  0.081  0.149
-Far side, 15-30 degrees           0.414  0.177  0.510     0.091  0.059  0.089
-Far side, 30-45 degrees           2.981  2.860  2.687     2.792  2.683  2.620
+Detection and timing
+- A simulated six frame sequence of invalid face geometry kept the moving
+  ink visible through optical flow. Separate cases check that prolonged
+  loss clears the ink, and reject distant faces and stale retry coordinates.
+- In a 130 frame portrait stress run with artificial horizontal compression,
+  rotation and darkening, the video detector missed frames 58 through 80.
+  Retrying the same frame recovered detections on frames 75 through 80.
+  Both detectors missed the most severely distorted part of this replay.
+- Forced retries on a stationary portrait at five nonzero brightness levels
+  detected the face in 50 of 50 attempts and in zero of ten blank frames.
+  Successful retries took about 12 to 13 ms each here. The additional model
+  stays loaded and runs inference only on a recent miss.
+- A separate paced 1080p portrait run with no preview and the browser feed
+  recorded a median 17 ms interval between outputs and 26.6 ms at the
+  95th percentile. These are delivery intervals on the Linux test host.
 
-On the last row the tracker matched texture in 16 of 37 frames, up from
-15. Compression at the far edge still limits the correction. Near frontal
-results were mixed. In the first sequence below 15 degrees the center
-error rose from 0.051 to 0.055 px while both ends improved. The separate
-rendered centroid test with a 10 px pose error measured 0.71 px at the
-95th percentile over 24 return frames, previously 0.73 px.
-
-Performance observations
-Skin tracking alone took around 0.9 ms per frame on the turn check,
-previously 0.7 ms (medians). No new frame queue or lookahead was added.
-
-Three paired runs used a moving 1080p portrait, paced camera simulation,
-default tracking mode, two OpenCV threads, browser feed and no preview.
-Medians from about 200 outputs after warm-up per run follow.
-
-Metric                                  6.0.4       6.0.5
-Process CPU ms per output                49.55       48.30
-Median interval between outputs (ms)     16.95       16.90
-95th percentile interval (ms)            24.38       25.14
-
-CPU time includes parallel threads and shutdown. Timing varies with the
-number of optical flow calls and thread scheduling. These short runs do
-not establish a whole-app CPU saving or measure camera-to-OBS latency.
-
-Limitations
-The synthetic surface uses the same geometry as the tracker. Actual skin,
-lighting, lens distortion and motion blur can produce larger errors.
-Windows camera drivers, native plugin, GUI, FPS and appearance during an
-OBS recording still require live verification. See the recording check
-in README.txt. The existing plugin protocol is unchanged.
+Live verification
+The angle checks assume a valid pose. They cannot predict how far a real webcam
+can follow a face. Windows camera drivers, native OBS output, latency and the
+actual hairline still need a live recording. See the 20 second check in README.txt.

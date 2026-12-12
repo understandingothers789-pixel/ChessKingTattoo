@@ -29,18 +29,18 @@ def projection(decal, ref, points, fit, absolute=None, perspective=True):
     pitch = math.degrees(math.atan2(ny, math.hypot(nx, nz)))
     visibility = fade(error, .055, .13)
     visibility *= pitch_visibility(pitch, absolute[1] if absolute is not None else None)
-    side = fade(abs(yaw), 72, 85)
-    if absolute is not None:
-        side *= fade(absolute[0], 76, 89)
-    # Yaw is ill-conditioned when looking straight down. Blend into the
-    # total deflection of the head normal, which stays stable at the pole.
-    nod = 1 - fade(pitch, 25., 48.)
+    # At profile the near temple can still face the lens. Use the local
+    # surface normal to extend the turn range only for a visible patch.
+    # The unsigned global yaw cannot distinguish the two temples.
+    normal = np.r_[decal.slope, -1.] @ decal.axes @ rotation
+    facing = -normal[2] / np.linalg.norm(normal)
+    near = (1 - fade(facing, .10, .45)) * (1 - fade(abs(nx), .35, .75))
+    near *= fade(abs(ny), .60, .80)  # retain the limit for a full downward nod
     turn = math.degrees(math.atan2(math.hypot(nx, ny), -nz))
-    visibility *= (1 - nod) * side + nod * fade(turn, 78., 90.)
+    visibility *= fade(turn, 78. + 14.*near, 90. + 14.*near)
     if not perspective:
         # Constant-size mode still needs to disappear on the far temple.
-        facing = -(np.r_[decal.slope, -1.] @ decal.axes @ rotation)[2]
-        visibility *= 1 - fade(facing / span(ref), .08, .40)
+        visibility *= 1 - fade(facing, .08, .40)
     projected = decal.project(fit, ref, points, perspective)
     if not np.isfinite(projected.samples).all():
         return None, 0., 'Invalid projection'

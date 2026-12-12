@@ -125,7 +125,10 @@ def make_decal(ref, shape, x, y, size, angle):
     samples = np.column_stack((patch, (patch * patch) @ curvature + patch @ slope))
     # Extend the measured upper arc in head space so it rotates with the skin.
     arc = (ref[UPPER, :2] - midpoint) @ local
-    extension = .32 * np.maximum(0., 1. - (arc[:, 0] / .91)**2)
+    # MediaPipe's upper oval can sit below the cross, especially after a
+    # skin correction. Allow room above the brows for the calibrated art
+    # and its bounded correction, tapering to zero at the temples.
+    extension = .48 * np.maximum(0., 1. - (arc[:, 0] / .96)**2)
     arc_z = ref[UPPER, 2] / unit - depth
     arc_z += extension * (curvature[1] * (extension - 2*arc[:, 1]) - coeff[3])
     arc[:, 1] -= extension

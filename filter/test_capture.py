@@ -7,7 +7,45 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 
-from app import Pipeline, preview_frame
+from app import FaceRetry, Pipeline, preview_frame
+
+
+class FaceRetryTest(unittest.TestCase):
+    def setUp(self):
+        self.retry = FaceRetry()
+        self.frame = np.full((480, 640, 3), 48, np.uint8)
+        p = np.r_[np.linspace(-100., 100., 468), np.zeros(10)]
+        self.points = np.column_stack((320+p, 240-p, p/4))
+        self.detect = MagicMock()
+        self.retry.update(self.points, self.frame, 0., self.detect)
+        self.detect.assert_not_called()
+
+    def result(self, shift):
+        points = (self.points - [320., 240., 0.] + [shift, 0., 0.])/330.
+        return SimpleNamespace(face_landmarks=[
+            [SimpleNamespace(x=x+.5, y=y+.5, z=z) for x, y, z in points]])
+
+    def test_retry_maps_fresh_detection_to_camera_and_preserves_lighting(self):
+        self.detect.return_value = self.result(9.)
+        found = self.retry.update(None, self.frame, .033, self.detect)
+        np.testing.assert_allclose(found, self.points + [9., 0., 0.])
+        crop = self.detect.call_args.args[0]
+        self.assertEqual(crop.shape, (448, 448, 3))
+        self.assertGreater(crop.mean(), 48)
+        self.assertTrue(np.all(self.frame == 48))
+
+    def test_retry_rejects_distant_face_and_expires_after_misses(self):
+        self.detect.return_value = self.result(100.)
+        self.assertIsNone(self.retry.update(None, self.frame, .02, self.detect))
+        self.detect.return_value = SimpleNamespace(face_landmarks=[])
+        self.assertIsNone(self.retry.update(None, self.frame, .30, self.detect))
+        self.assertIsNone(self.retry.update(None, self.frame, .36, self.detect))
+        self.assertEqual(self.detect.call_count, 2)
+
+    def test_retry_discards_old_camera_coordinates_after_resize(self):
+        self.assertIsNone(self.retry.update(None, self.frame[::2], .02, self.detect))
+        self.assertIsNone(self.retry.update(None, self.frame, .04, self.detect))
+        self.detect.assert_not_called()
 
 
 class CaptureTest(unittest.TestCase):

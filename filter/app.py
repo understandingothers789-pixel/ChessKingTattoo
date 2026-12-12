@@ -10,7 +10,7 @@ try:
 except ImportError:
     Image = ImageTk = None  # built-in Tk PPM fallback
 from geometry import load_prop
-from pose3d import absolute_angles, rigid_fit, span
+from pose3d import STABLE, absolute_angles, rigid_fit, span
 from motion import Adaptive
 from settings import VERSION, PRESET, DEFAULT, RANGES, load, save, normalize, reset_one
 from forehead import make_decal
@@ -218,6 +218,61 @@ class LocalCameraFeed:
         self.server.shutdown();self.server.server_close();self.encoder.join(timeout=1)
 
 
+def camera_landmarks(result, width, height, origin=(0., 0.)):
+    if not result.face_landmarks or len(result.face_landmarks[0]) < 468:
+        return None
+    points = np.asarray([(p.x*width, p.y*height, p.z*width)
+                         for p in result.face_landmarks[0]], float)
+    points[:, :2] += origin
+    return points if np.isfinite(points).all() else None
+
+
+class FaceRetry:
+    """Check a recent face location again on the current, unpainted image."""
+
+    def __init__(self):
+        self.previous = None
+
+    def update(self, points, frame, timestamp, detect):
+        if points is None and self.previous is not None:
+            last, shape, previous = self.previous
+            if shape == frame.shape and 0 < timestamp - last <= .35:
+                points = self._retry(frame, previous, detect)
+            else:
+                self.previous = None
+        if points is not None:
+            self.previous = timestamp, frame.shape, points
+        return points
+
+    @staticmethod
+    def _retry(frame, previous, detect):
+        # Include the whole face, with room for motion and a partial profile.
+        bounds = previous[:468, :2]
+        lo, hi = bounds.min(0), bounds.max(0)
+        extent = float(max(hi - lo))
+        if not 48 <= extent <= max(frame.shape[:2]):
+            return None
+        side = extent * 1.65
+        origin = (lo + hi - side) / 2
+        step = side / 448
+        matrix = np.float32([[step, 0, origin[0]], [0, step, origin[1]]])
+        crop = cv2.warpAffine(frame, matrix, (448, 448),
+                              flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                              borderValue=(96, 96, 96))
+        # Lift shadows only for inference. OBS always receives the source lighting.
+        if cv2.mean(cv2.cvtColor(crop[112:336, 112:336], cv2.COLOR_BGR2GRAY))[0] < 100:
+            crop = cv2.LUT(crop, np.uint8(255 * (np.arange(256)/255.)**.62))
+        result = detect(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        candidate = camera_landmarks(result, side, side, origin)
+        if candidate is None:
+            return None
+        movement = np.linalg.norm(candidate[STABLE, :2] - previous[STABLE, :2], axis=1)
+        size = np.ptp(candidate[:468, :2], axis=0).max()
+        if np.median(movement) > extent*.30 or not .7*extent < size < 1.35*extent:
+            return None
+        return candidate
+
+
 class Pipeline:
     """Two bounded latest-value mailboxes. No backlog, no GUI work on workers."""
     def __init__(self,args):
@@ -335,8 +390,17 @@ class Pipeline:
         try:
             import mediapipe as mp
             a=self.args; opt=mp.tasks.vision.FaceLandmarkerOptions(base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL)),running_mode=mp.tasks.vision.RunningMode.VIDEO,num_faces=1,min_face_detection_confidence=.5,min_face_presence_confidence=.5,min_tracking_confidence=.5,output_facial_transformation_matrixes=True)
+            retry_options = mp.tasks.vision.FaceLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL)),
+                running_mode=mp.tasks.vision.RunningMode.IMAGE, num_faces=1,
+                min_face_detection_confidence=.4, min_face_presence_confidence=.5)
+            retry = FaceRetry()
             last=0;stamp=-1;due=0.
-            with mp.tasks.vision.FaceLandmarker.create_from_options(opt) as tracker:
+            create = mp.tasks.vision.FaceLandmarker.create_from_options
+            with create(opt) as tracker, create(retry_options) as detector:
+                def detect(rgb):
+                    return detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+
                 while not self.stop.is_set():
                     delay=due-time.monotonic()
                     if delay>0 and self.stop.wait(delay):break
@@ -349,8 +413,7 @@ class Pipeline:
                     rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
                     stamp=max(stamp+1,int(ts*1000))
                     r=tracker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb),stamp)
-                    points=np.asarray([(p.x*w,p.y*h,p.z*w) for p in r.face_landmarks[0]],float) if r.face_landmarks else None
-                    if points is not None and (len(points)<468 or not np.isfinite(points).all()):points=None
+                    points = retry.update(camera_landmarks(r, w, h), frame, ts, detect)
                     matrices=r.facial_transformation_matrixes;angles=absolute_angles(matrices[0]) if len(matrices) else None
                     with self.lock:
                         self.result=(seq,ts,points,angles,gray,(time.monotonic()-start)*1000,frame);self.inferred+=1
@@ -568,6 +631,12 @@ def run():
                         else:
                             samples = []
                     h, w = tracking_shape[:2]
+                    # A distorted profile can return landmarks but fail the
+                    # calibrated fit. Treat that frame like a detector miss
+                    # before it replaces the last pose used for optical flow.
+                    if reference is not None and raw is not None and rigid_fit(reference, raw) is None:
+                        raw = None
+                        result = (last_result, ts, None, None, *result[4:])
                     filtered = filt.update(raw, ts, vals['smoothing'].get(), result[4], w, h)
                     good_result = result if filtered is not None else None
                     last_good_time = ts

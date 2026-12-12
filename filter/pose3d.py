@@ -31,7 +31,11 @@ def span(p):
 def rigid_fit(reference,current):
     """Robust row-vector similarity: current ≈ scale * reference @ R + t."""
     a=np.asarray(reference[STABLE],float); b=np.asarray(current[STABLE],float)
-    if not np.isfinite(a).all() or not np.isfinite(b).all() or min(span(reference),span(current))<15:return None
+    if not np.isfinite(a).all() or not np.isfinite(b).all() or span(reference)<15:return None
+    # In profile the outer eye corners can overlap in the image. Their
+    # separation in depth still constrains the fit across the whole face.
+    eye_width = np.linalg.norm(current[33, :3] - current[263, :3])
+    if eye_width < 15:return None
     weights=np.ones(len(a)); err=None
     for _ in range(3):
         w=weights/weights.sum(); ac=w@a; bc=w@b; x=a-ac; y=b-bc
@@ -45,10 +49,15 @@ def rigid_fit(reference,current):
         # Normalize against the fitted neutral width. The projected eye span
         # shrinks in profile even when the camera distance is unchanged.
         width = scale * span(reference)
-        err = np.linalg.norm(scale*a@R+t-b, axis=1)
+        residual = scale*a@R+t-b
+        err = np.linalg.norm(residual, axis=1)
         cutoff = max(2., width*.035, 2*np.median(err))
         weights = np.minimum(1, cutoff/np.maximum(err, 1e-6))
-    quality = float(np.median(err) / max(width, 1.))
+    if width < 15 or not .60*width < eye_width < 1.45*width:return None
+    # Depth is inferred and gets noisy on turns. Require accurate screen
+    # alignment and retain a separate bound on the full 3D residual.
+    image_error = np.median(np.linalg.norm(residual[:, :2], axis=1))
+    quality = float(max(image_error, .65*np.median(err)) / width)
     if quality>.13:return None
     return R,scale,t,quality
 

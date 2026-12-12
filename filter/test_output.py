@@ -86,7 +86,7 @@ class OutputTest(unittest.TestCase):
         self.assertIn('47.8 output FPS', self.status)
         self.assertIn('12 OBS writes skipped', self.status)
 
-    def replay(self, snapshots, frames, last_detection, native=False):
+    def replay(self, snapshots, frames, last_detection, native=False, invalid=()):
         test_forehead.ForeheadTest.setUpClass()
         face = test_forehead.ForeheadTest.face
         final = snapshots[-1][1]
@@ -100,6 +100,8 @@ class OutputTest(unittest.TestCase):
             if tracked == final:
                 root.update.side_effect = root.protocol.call_args.args[1]
             points = face if tracked <= last_detection else None
+            if tracked in invalid:
+                points = np.zeros_like(face)
             gray = cv2.cvtColor(frames[tracked], cv2.COLOR_BGR2GRAY)
             result = (tracked, tracked/60, points, (0., 0.), gray, 5., frames[tracked])
             return (seq, seq/60, frames[seq]), result, None, tracked
@@ -153,3 +155,12 @@ class OutputTest(unittest.TestCase):
         self.assertGreater(min(amounts[20:60]), .9 * amounts[19])
         self.assertLess(np.abs(np.diff(np.float64(amounts[20:]))).max(), .30 * amounts[19])
         self.assertEqual(max(amounts[-5:]), 0)
+
+    def test_unusable_pose_does_not_poison_motion_recovery(self):
+        image = np.random.default_rng(97).integers(75, 200, (480, 640, 3), np.uint8)
+        frames = [np.roll(image, max(0, i-20), axis=1) for i in range(31)]
+        published = self.replay([(i, i) for i in range(1, 31)], frames, 30,
+                                invalid=range(21, 27))
+        self.assertEqual(len(published), 30)
+        amounts = [cv2.absdiff(f, orig).sum() for f, orig in zip(published, frames[1:])]
+        self.assertGreater(min(amounts[20:]), .90 * amounts[19])
