@@ -1,6 +1,9 @@
 """Register small patches of unpainted skin in calibrated forehead coordinates."""
 import math
 from pathlib import Path
+from tokenize import TokenError
+from zipfile import BadZipFile
+import zlib
 
 import cv2
 import numpy as np
@@ -165,8 +168,12 @@ class SkinTracker:
         tmp.replace(path)
 
     def load(self, location, path=PROFILE):
-        with np.load(path, allow_pickle=False) as data:
-            saved, keys, patches = data['location'], data['keys'], data['patches']
+        try:
+            with np.load(path, allow_pickle=False) as data:
+                saved, keys, patches = data['location'], data['keys'], data['patches']
+        except (KeyError, TypeError, ValueError, EOFError, BadZipFile, zlib.error,
+                TokenError, SyntaxError, RuntimeError) as error:
+            raise ValueError('Damaged skin profile. Recalibrate and save a new profile.') from error
         if (saved.shape != (2,) or saved.dtype.kind not in 'fiu' or
                 not np.allclose(saved, location, atol=.001)):
             raise ValueError('Restore the saved horizontal and vertical offsets and mirror setting first.')

@@ -1,5 +1,6 @@
 """Check OBS publication and camera-frame selection without a Windows device."""
 from contextlib import ExitStack
+import http.client
 import mmap
 from pathlib import Path
 import tempfile
@@ -60,7 +61,32 @@ class OutputTest(unittest.TestCase):
             self.assertEqual(prop.dtype, np.float32)
             np.testing.assert_allclose(prop[0, 0], [.5, 0., .5, .5], atol=.0001)
 
-    def replay(self, snapshots, frames, last_detection):
+    def test_browser_feed_reuses_connection_and_serves_fresh_frame(self):
+        feed = app.LocalCameraFeed(0)
+        self.addCleanup(feed.close)
+        client = http.client.HTTPConnection('127.0.0.1', feed.port, timeout=3)
+        self.addCleanup(client.close)
+        self.assertTrue(feed.server.RequestHandlerClass.disable_nagle_algorithm)
+        after = '0'
+        for value in (25, 160):
+            feed.publish(np.full((48, 64, 3), value, np.uint8))
+            client.request('GET', '/frame?after=' + after)
+            reply = client.getresponse()
+            self.assertEqual(reply.status, 200)
+            seq = reply.getheader('X-Frame-Id')
+            self.assertNotEqual(seq, after)
+            image = cv2.imdecode(np.frombuffer(reply.read(), np.uint8), cv2.IMREAD_COLOR)
+            self.assertEqual(image.shape, (48, 64, 3))
+            self.assertAlmostEqual(image.mean(), value, delta=1)
+            after = seq
+
+    def test_native_output_rate_excludes_skipped_publications(self):
+        frames = [np.zeros((120, 160, 3), np.uint8)] * 61
+        self.replay([(i, i) for i in range(1, 61)], frames, 0, native=True)
+        self.assertIn('47.8 output FPS', self.status)
+        self.assertIn('12 OBS writes skipped', self.status)
+
+    def replay(self, snapshots, frames, last_detection, native=False):
         test_forehead.ForeheadTest.setUpClass()
         face = test_forehead.ForeheadTest.face
         final = snapshots[-1][1]
@@ -78,17 +104,30 @@ class OutputTest(unittest.TestCase):
             result = (tracked, tracked/60, points, (0., 0.), gray, 5., frames[tracked])
             return (seq, seq/60, frames[seq]), result, None, tracked
         with ExitStack() as stack:
-            stack.enter_context(patch.object(app.sys, 'argv', ['app.py', '--browser-feed', '--no-preview']))
+            mode = '--obs-bridge' if native else '--browser-feed'
+            stack.enter_context(patch.object(app.sys, 'argv', ['app.py', mode, '--no-preview']))
+            if native:
+                stack.enter_context(patch.object(app.sys, 'platform', 'win32'))
+                stack.enter_context(patch.object(app, 'enable_dpi_awareness'))
+                publisher = stack.enter_context(patch('obs_bridge.Publisher')).return_value
+                publisher.publish.side_effect = [True, True, True, True, False] * 12
             stack.enter_context(patch.object(app, 'time', clock))
             stack.enter_context(patch.object(app, 'ttk'))
             tk = stack.enter_context(patch.object(app, 'tk'))
             tk.Tk.return_value = root
             for var in (tk.BooleanVar, tk.DoubleVar, tk.StringVar):
                 var.side_effect = lambda value: MagicMock(get=lambda: value)
+            def string_var(value):
+                var = MagicMock(get=lambda: value)
+                if value == 'Starting camera...':
+                    var.set.side_effect = lambda text: setattr(self, 'status', text)
+                return var
+            tk.StringVar.side_effect = string_var
             stack.enter_context(patch.object(app, 'load', return_value=(app.DEFAULT, None)))
-            stack.enter_context(patch.object(app, 'motion_bridge', return_value=None))
             pipe = stack.enter_context(patch.object(app, 'Pipeline')).return_value
             pipe.snapshot.side_effect = snapshot
+            pipe.tracking_images.side_effect = lambda packet: (
+                packet[2], cv2.cvtColor(packet[2], cv2.COLOR_BGR2GRAY))
             feed = stack.enter_context(patch.object(app, 'LocalCameraFeed')).return_value
             app.run()
         return [call.args[0] for call in feed.publish.call_args_list]

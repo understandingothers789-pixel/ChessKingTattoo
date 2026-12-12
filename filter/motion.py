@@ -18,6 +18,18 @@ class Adaptive:
     def reset(self):
         self.old = self.gray = self.t = self.last_detection = None
         self.skin_confirmed = None
+        self._prediction = None
+
+    def predict(self, gray, width, height):
+        """Use the same flow for live output and the subsequent AI update."""
+        if self.old is None:
+            return None
+        cached = self._prediction
+        if cached is not None and cached[0] is gray and cached[1:3] == (width, height):
+            return cached[3]
+        result = motion_bridge(self.gray, gray, self.old, width, height)
+        self._prediction = gray, width, height, result
+        return result
 
     def recovery_deadline(self):
         if self.last_detection is None:
@@ -43,7 +55,9 @@ class Adaptive:
         predicted = None
         if (self.old is not None and 0 < t - self.t <= .1 and
                 (points is None or strength > 0)):
-            predicted = motion_bridge(self.gray, gray, self.old, width, height)
+            predicted = self.predict(gray, width, height)
+        # Predictions are valid for one starting pose and image pair only.
+        self._prediction = None
         if points is None:
             if predicted is None:
                 return None

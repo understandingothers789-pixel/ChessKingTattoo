@@ -1,7 +1,6 @@
 """Windows local webcam filter, latest-frame capture/inference, stable directional decal."""
 import argparse, sys, time, threading, urllib.request
 from pathlib import Path
-from zipfile import BadZipFile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import cv2
@@ -12,7 +11,7 @@ except ImportError:
     Image = ImageTk = None  # built-in Tk PPM fallback
 from geometry import load_prop
 from pose3d import absolute_angles, rigid_fit, span
-from motion import Adaptive, motion_bridge
+from motion import Adaptive
 from settings import VERSION, PRESET, DEFAULT, RANGES, load, save, normalize, reset_one
 from forehead import make_decal
 from skin import PROFILE, SkinTracker
@@ -71,7 +70,10 @@ def preview_frame(frame,limit):
     else:
         scale=min(max_w/w,max_h/h)
         size=(max(1,round(w*scale)),max(1,round(h*scale)))
-    return cv2.resize(frame,size,interpolation=cv2.INTER_AREA)
+    # Only the local monitor is rescaled. Keep area averaging for large
+    # reductions, where bilinear sampling would discard source detail.
+    method = cv2.INTER_LINEAR if w <= 1.6*size[0] and h <= 1.6*size[1] else cv2.INTER_AREA
+    return cv2.resize(frame,size,interpolation=method)
 
 
 class CleanPreview:
@@ -165,6 +167,9 @@ class LocalCameraFeed:
         feed=self
         class Handler(BaseHTTPRequestHandler):
             protocol_version='HTTP/1.1'
+            # Send the JPEG immediately after the headers. On a persistent
+            # connection, small frames can otherwise wait for a delayed ACK.
+            disable_nagle_algorithm = True
             def log_message(self,*args):pass
             def reply(self,status,data=b'',kind='text/plain',seq=None):
                 self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('Cross-Origin-Resource-Policy','same-origin');self.send_header('X-Content-Type-Options','nosniff')
@@ -217,8 +222,26 @@ class Pipeline:
     """Two bounded latest-value mailboxes. No backlog, no GUI work on workers."""
     def __init__(self,args):
         self.args=args;self.stop=threading.Event();self.lock=threading.Lock();self.wake=threading.Event();self.frame=None;self.result=None;self.error=None;self.count=0;self.inferred=0;self.threads=[]
+        self._resize_lock = threading.Lock()
+        self._prepared = None
+
+    def tracking_images(self, packet):
+        """Share the tracking input for this exact capture. Never block capture."""
+        seq, _, frame = packet
+        with self._resize_lock:
+            if self._prepared is not None and self._prepared[0] == seq:
+                return self._prepared[1]
+            h, w = frame.shape[:2]
+            tw = min(w, self.args.tracking_width)
+            size = (tw, max(1, round(h*tw/w)))
+            small = frame if tw == w else cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+            images = small, cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            # The slower consumer can arrive after a newer frame was prepared.
+            if self._prepared is None or seq > self._prepared[0]:
+                self._prepared = seq, images
+            return images
     def fail(self,e):
-        with self.lock:self.error=str(e)
+        with self.lock:self.error=str(e) or type(e).__name__
         self.stop.set();self.wake.set()
     def start(self):
         for fn in (self.capture,self.infer):
@@ -244,6 +267,7 @@ class Pipeline:
         return modes
 
     def stream(self, backend, mode):
+        from obs_bridge import MAX_HEIGHT, MAX_WIDTH
         names = {cv2.CAP_DSHOW: 'DirectShow', cv2.CAP_MSMF: 'Media Foundation'}
         label = names.get(backend, 'automatic')
         fmt = '%dx%d at %d fps' % mode if mode else 'device defaults'
@@ -271,6 +295,12 @@ class Pipeline:
                         return
                     self.stop.wait(.05)
                     continue
+                # Drivers may silently ignore the requested mode. Reject an
+                # incompatible stream here so capture can try its next mode.
+                if img.dtype != np.uint8 or (self.args.obs_bridge and
+                        (img.shape[1] > MAX_WIDTH or img.shape[0] > MAX_HEIGHT)):
+                    print(f'Unsupported camera frame {img.shape}, {img.dtype}.', flush=True)
+                    return
                 missed = 0
                 now = time.monotonic()
                 if not started:
@@ -314,9 +344,9 @@ class Pipeline:
                     if packet is None or packet[0]==last:
                         self.wake.wait(.01);self.wake.clear();continue
                     seq,ts,frame=packet;last=seq;start=time.monotonic();due=start+1/a.tracking_fps
-                    h,w=frame.shape[:2];tw=min(w,a.tracking_width)
-                    small=cv2.resize(frame,(tw,max(1,round(h*tw/w))),interpolation=cv2.INTER_AREA)
-                    rgb=cv2.cvtColor(small,cv2.COLOR_BGR2RGB);gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY)
+                    h, w = frame.shape[:2]
+                    small, gray = self.tracking_images(packet)
+                    rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
                     stamp=max(stamp+1,int(ts*1000))
                     r=tracker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB,data=rgb),stamp)
                     points=np.asarray([(p.x*w,p.y*h,p.z*w) for p in r.face_landmarks[0]],float) if r.face_landmarks else None
@@ -329,6 +359,8 @@ class Pipeline:
 def run():
     p=argparse.ArgumentParser();p.add_argument('--camera',type=int,default=0);p.add_argument('--width',type=int,default=1920);p.add_argument('--height',type=int,default=1080);p.add_argument('--fps',type=int,default=60);p.add_argument('--tracking-fps',type=int,choices=range(15,61),default=60);p.add_argument('--tracking-width',type=int,choices=[480,640,768,960,1280],default=768);p.add_argument('--opencv-threads',type=int,choices=range(1,9),default=2);p.add_argument('--sync',action='store_true',help='Output only frames processed by the face tracker. Motion stabilization still applies.');p.add_argument('--obs-bridge',action='store_true',help='Publish processed frames to native OBS source (Windows only).');p.add_argument('--browser-feed',action='store_true',help='Use the JPEG browser fallback instead of native shared memory.');p.add_argument('--no-preview',action='store_true',help='Hide the camera preview; OBS feed remains active.');args=p.parse_args()
     if args.obs_bridge and args.browser_feed:p.error('Choose either native shared memory or browser fallback.')
+    if min(args.width, args.height, args.fps) < 1:
+        p.error('Camera width, height and FPS must be positive.')
     args.obs_bridge=not args.browser_feed
     if args.obs_bridge and sys.platform!='win32':p.error('OBS shared memory bridge requires Windows')
     cv2.setNumThreads(args.opencv_threads)
@@ -351,7 +383,7 @@ def run():
     last_result = last_frame = -1
     held = None
     last_good_time = 0.
-    frame_count = prev_capture = prev_inferred = 0
+    frame_count = skipped = prev_capture = prev_inferred = 0
     period = previous_render = time.monotonic()
     matched_until = 0.
     tracking_shape = None
@@ -459,7 +491,7 @@ def run():
             flags['skin_tracking'].set(True)
             flags['mesh'].set(True)
             notice.set(f'Loaded {len(skin.views)} skin views.')
-        except (ValueError, OSError, KeyError, BadZipFile, TypeError, EOFError) as error:
+        except (ValueError, OSError) as error:
             notice.set(f'Could not load skin profile. {error}')
 
     ttk.Label(panel,text=f'ChessKingTattoo {VERSION}',font=('Segoe UI',15,'bold')).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,8))
@@ -558,12 +590,10 @@ def run():
                 if seq == good_result[0]:
                     points = filtered
                 elif seq > good_result[0] and source_frame.shape == good_result[6].shape:
-                    old_gray = good_result[4]
-                    small = cv2.resize(source_frame, old_gray.shape[::-1], interpolation=cv2.INTER_AREA)
-                    new_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-                    h, w = source_frame.shape[:2]
                     if frame_ts <= filt.recovery_deadline():
-                        points = motion_bridge(old_gray, new_gray, filtered, w, h)
+                        _, new_gray = pipe.tracking_images(packet)
+                        h, w = source_frame.shape[:2]
+                        points = filt.predict(new_gray, w, h)
                     if points is None:
                         matched_until = now + .25
                         if good_result[0] > last_frame:
@@ -631,13 +661,22 @@ def run():
                     mode = 'Recovering with skin' if skin.confirmed else 'Recovering'
                 reason += f' | {mode} | Visibility {alpha * coverage:.0%}'
             if flags['mirror'].get():frame=cv2.flip(frame,1)
-            if bridge is not None:bridge.publish(frame)
+            if bridge is not None and not bridge.publish(frame):
+                skipped += 1
             if feed is not None:feed.publish(frame)
             if preview is not None and (preview.size is None or preview.window.state()=='normal'):
                 preview.show(frame)
             frame_count+=1
             if now-period>=1:
-                elapsed=now-period;video_fps=frame_count/elapsed;tracking_fps=(inferred-prev_inferred)/elapsed;camera_fps=(capture_seq-prev_capture)/elapsed;prev_capture=capture_seq;prev_inferred=inferred;frame_count=0;period=now
+                elapsed = now - period
+                video_fps = (frame_count - skipped) / elapsed
+                tracking_fps = (inferred - prev_inferred) / elapsed
+                camera_fps = (capture_seq - prev_capture) / elapsed
+                prev_capture, prev_inferred = capture_seq, inferred
+                if skipped:
+                    reason += f' | {skipped} OBS writes skipped'
+                frame_count = skipped = 0
+                period = now
                 ms=result[5] if result is not None else 0.;age=(now-result[1])*1000 if result is not None else 0.
                 status.set(f'{w} × {h} camera | {video_fps:.1f} output FPS | {camera_fps:.1f} camera FPS\n{tracking_fps:.1f} tracking FPS\nAI {ms:.1f} ms | result age {age:.0f} ms | {reason}')
     finally:

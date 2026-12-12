@@ -1,20 +1,20 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.0.3 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.3-Windows.zip?download=1)**
+**[Download ChessKingTattoo 6.0.4 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.4-Windows.zip?download=1)**
 
 **[Download the 6.0.0 physical tattoo and stencil kit (ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.0-Physical.zip?download=1)**
 
-The live filter starts with the **original red king**. Version 6.0.3 checks the live forehead against the original front-facing skin sample when you turn back to the camera. It corrects the center, angle and size of the king together to steady the cross and base during small movements.
+The live filter starts with the **original red king**. Version 6.0.4 reduces duplicate tracking work and speeds up the local preview. It keeps the front-facing skin lock and full-resolution OBS feed. The native output FPS counter now excludes skipped writes.
 
 ### Live filter
 
-1. Extract the Windows ZIP and open the folder containing `app.py`. Install Python 3.12 x64 if needed. To reuse custom settings, copy your previous preset into the new folder as `settings_v6.0.3.json` before launch.
-2. Close the old filter. In that folder, type `cmd` in the File Explorer address bar and press Enter. Run `py -3.12 Start_ChessKingTattoo_v6.0.3.py`. Accept your existing Chess Potter environment if prompted or allow local setup. Keep Smart App Control enabled.
+1. Extract the Windows ZIP and open the folder containing `app.py`. Install Python 3.12 x64 if needed. To reuse custom settings, copy your previous preset into the new folder as `settings_v6.0.4.json` before launch.
+2. Close the old filter. In that folder, type `cmd` in the File Explorer address bar and press Enter. Run `py -3.12 Start_ChessKingTattoo_v6.0.4.py`. Accept your existing Chess Potter environment if prompted or allow local setup. Keep Smart App Control enabled.
 3. Keep your Chess Potter Live Camera source in OBS. Check **Track skin texture**, **Curved forehead tracking** and **Skin ink blend**. Choose **Original** if you copied an older preset. Set the placement and click **Calibrate forehead**. Face forward until the controls show **Front locked**. Turn left, return to center, then repeat to the right. Pause briefly each time. Slowly look down to your reading angle and back up.
 4. **Front locked** means the filter recognizes the original patch directly. **Skin locked** means it has a local texture match. **Pose only** means it is using the face model. If the front view won't lock, try soft light on your forehead and recalibrate. The ink clears when tracking evidence runs out.
 5. **Save settings** stores placement and design. **Save skin profile** optionally saves small grayscale skin patches in `%USERPROFILE%\.ChessKingTattoo\forehead.npz`. To reuse them, restore the placement and select **Load skin profile**. **Calibrate forehead** starts fresh in memory.
 
-The ZIP includes the Python filter, model, artwork and native OBS plugin source. See [setup instructions](filter/README.txt) for a first-time plugin build or browser feed. [39 automated tests passed on Linux](filter/PACKAGING_TESTS.txt). Live Windows webcam and OBS testing is pending.
+The ZIP includes the Python filter, model, artwork and native OBS plugin source. See [setup instructions](filter/README.txt) for a first-time plugin build or browser feed. [47 automated tests passed on Linux](filter/PACKAGING_TESTS.txt). Live Windows webcam and OBS testing is pending.
 
 ### Physical king
 

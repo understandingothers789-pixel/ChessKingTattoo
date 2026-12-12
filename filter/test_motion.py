@@ -1,5 +1,6 @@
 """Regression checks for frame alignment without camera hardware."""
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -60,6 +61,22 @@ class MotionBridgeTest(unittest.TestCase):
         tracker = Adaptive()
         tracker.update(self.points, 0., .15, self.image, 480, 360)
         self.assertIsNone(tracker.update(None, .02, .15, np.zeros_like(self.image), 480, 360))
+
+    def test_prediction_reused_only_for_same_frame_and_starting_pose(self):
+        tracker = Adaptive()
+        moved = np.roll(self.image, 4, axis=1)
+        tracker.update(self.points, 0., .15, self.image, 480, 360)
+        with patch('motion.motion_bridge', wraps=motion_bridge) as flow:
+            predicted = tracker.predict(moved, 480, 360)
+            self.assertIsNotNone(predicted)
+            self.assertIs(tracker.update(None, .02, .15, moved, 480, 360), predicted)
+            self.assertEqual(flow.call_count, 1)
+            tracker.predict(moved, 480, 360)
+            tracker.predict(moved.copy(), 480, 360)
+            tracker.predict(moved, 960, 720)
+            self.assertEqual(flow.call_count, 4)
+            tracker.reset()
+            self.assertIsNone(tracker.predict(moved, 480, 360))
 
     def test_extra_recovery_needs_continued_skin_and_expires(self):
         tracker = Adaptive()

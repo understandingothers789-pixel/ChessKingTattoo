@@ -35,9 +35,11 @@ def load_prop(path):
     if (rgba is None or rgba.ndim != 3 or rgba.shape[2] != 4 or
             rgba.dtype not in (np.uint8, np.uint16)):
         raise ValueError('Choose an 8-bit or 16-bit PNG with an alpha channel.')
-    y,x=np.nonzero(rgba[:,:,3]);
-    if not len(x): raise ValueError('PNG is fully transparent.')
-    p=rgba[y.min():y.max()+1,x.min():x.max()+1].astype(np.float32)/np.iinfo(rgba.dtype).max
+    # Bound the alpha channel without allocating a pair of 64-bit coordinates
+    # for every nontransparent pixel. Preserve faint 16-bit edge pixels.
+    x, y, w, h = cv2.boundingRect(np.uint8(rgba[:, :, 3] != 0))
+    if not w or not h: raise ValueError('PNG is fully transparent.')
+    p=rgba[y:y+h,x:x+w].astype(np.float32)/np.iinfo(rgba.dtype).max
     p[:,:,:3]*=p[:,:,3:4]
     return p
 

@@ -2,6 +2,8 @@
 from pathlib import Path
 import tempfile
 import unittest
+import zlib
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -202,6 +204,16 @@ class SkinTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.tracker.load(self.location, path)
         self.assertIs(self.tracker.views, previous)
+
+    def test_damaged_profile_does_not_destroy_front_lock(self):
+        for _ in range(6):
+            self.frame()
+        previous = self.tracker.frontal
+        with patch('skin.np.load', side_effect=zlib.error('invalid compressed data')):
+            with self.assertRaisesRegex(ValueError, 'Damaged skin profile'):
+                self.tracker.load(self.location)
+        self.assertIs(self.tracker.frontal, previous)
+        self.assertTrue(self.tracker.front_locked)
 
 
 if __name__ == '__main__':

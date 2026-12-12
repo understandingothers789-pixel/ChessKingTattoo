@@ -1,56 +1,48 @@
-ChessKingTattoo 6.0.3 Windows ZIP verification on Linux
+ChessKingTattoo 6.0.4 Windows package verification on Linux
 
-Extracted archive
-- All Python files compiled. The launcher's --help worked.
-- python -m unittest discover ran 39 tests, all passing.
-- GCC C17 compiled native_obs/test_protocol.c and its protocol checks passed.
-- A simulated 1080p webcam panned a portrait through MediaPipe and the
-  browser feed. Normal and --sync runs both reported Front locked for
-  76 frames after learning for four frames. Each exercised all four designs.
-  The camera and GUI widgets were simulated.
+Correctness
+- The versioned launcher accepted --help. All bundled Python sources
+  compiled. The Python environment passed pip check.
+- python -m unittest discover ran 47 tests. These cover concurrent frame
+  preparation, optical flow reuse and invalidation, camera fallback,
+  preview dimensions, profile corruption, simulated native OBS contention,
+  persistent browser connections, calibration, drift and visibility.
+- GCC C17 compiled the native frame protocol test and its checks passed.
+- A simulated webcam sent a moving portrait through MediaPipe and the
+  localhost JPEG feed at 1080p in default and --sync modes. Both reached
+  Front locked. The GUI and camera were simulated.
+- A separate deterministic replay used 210 frames at 1280 x 720, recorded
+  landmark results, several simulated missed detections and a mixture of
+  delayed and exact frame matches. The SHA-256 of the full-resolution
+  output frames before encoding matched 6.0.3 in each mode.
+  Default  d70db4b6f65ef4fe31882a7f91f33d91d4aff2af257d618505928b33d69d8f62
+  Sync     b11de3e993bcf2a2d254d34685c0cea97fd294344f19069b257f343e3ddecb3d
 
-Returning after turns
-test_forehead.ForeheadTest.test_rendered_ink_returns_to_same_curved_patch
-renders a synthetic texture on the filter's curved reference forehead.
-It alternates four 45-degree turns, moves the head across the frame and
-introduces a deliberate 10-pixel error in the estimated head location
-plus small scale and rotation errors. Each of 24 frontal return frames
-compares the centroid of the rendered ink against the same artwork rendered
-with the known pose. The simulated eye span is 200 pixels.
+Performance observations
+Three paired runs per version used the moving 1080p portrait in default
+tracking mode with the browser feed, no preview and two OpenCV threads.
+Each window covered about 200 outputs after warm-up. Median values follow.
 
-Ink position error (pixels)                     6.0.2       6.0.3
-Mean after return                               6.516       0.330
-95th percentile                                10.081       0.733
-Maximum                                        10.092       0.899
+Metric                                  6.0.3       6.0.4
+Tracking resizes per run                  386         200
+Optical flow calls per run                387         327
+Process CPU ms per output                54.91       48.55
+Median interval between outputs (ms)     16.83       16.77
+95th percentile interval (ms)            24.45       23.86
 
-This is a stress test of reacquisition. It uses the same model for drawing
-the simulated skin and estimating its geometry. It cannot verify the accuracy
-of the 3D forehead model for an individual person.
+The CPU measurement includes work on multiple threads and shutdown.
+The camera simulator was paced and frame delivery stayed near its rate.
+A separate local preview test measured about 4.3 ms for 1080p to 720p
+area resizing and 0.8 ms with bilinear resizing, excluding GUI painting.
+At modest reductions fine details can appear slightly different in the
+preview. Full-resolution output bypasses preview scaling.
 
-Small movements
-The metric is RMS frame-to-frame change in position error in pixels after
-subtracting known motion. Lower values indicate less jitter.
+With repeated requests for a small solid-color 640 x 480 JPEG over one
+loopback connection, a roughly 44 ms delay dropped to around 1 ms.
+That timing applies to this small-image browser test only.
 
-Test                                            6.0.2       6.0.3
-Synthetic, weak texture, stationary center      0.167       0.084
-Synthetic, clear texture, stationary center     0.066       0.018
-Synthetic, no texture, stationary center        0.527       0.527
-Synthetic, weak texture, pan center             0.271       0.112
-Synthetic, clear texture, pan center            0.105       0.027
-Portrait, stationary center                     0.003       0.002
-Portrait, pan center                            0.043       0.036
-Portrait, pan and roll center                   0.084       0.026
-Portrait, stationary top                        0.003       0.005
-Portrait, pan top                               0.047       0.072
-Portrait, pan and roll top                      0.106       0.051
-
-The synthetic tests used noisy 640 x 480 images and perturbed landmarks.
-The portrait test replayed 210 images at 1280 x 720 with MediaPipe
-landmarks and known in-plane motion. Center results improved with texture.
-Top-edge jitter on the stationary and panning portrait rose slightly.
-With no skin texture, the filter still depends on head pose alone.
-See test_skin.py for checks of the center, cross, base, repeat turns,
-ambiguous texture and saved profile reloading.
-
-Real webcam head turns, skin appearance, output FPS, latency and Windows
-native OBS transport still need local testing. See README.txt.
+Limitations
+These checks cannot establish FPS, latency or appearance for a particular
+webcam. The Windows native plugin build, actual shared memory connection,
+camera drivers, GUI and OBS recording still need local verification.
+See README.txt for the recording check. Existing plugin protocol unchanged.
