@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from forehead import Forehead, Projection
-from skin import DENSITY, SIZE, SkinTracker, displacement
+from skin import DENSITY, SIZE, FrontalAnchor, SkinTracker, displacement
 
 
 class SkinTest(unittest.TestCase):
@@ -85,6 +85,73 @@ class SkinTest(unittest.TestCase):
     def test_repeating_patterns_are_ambiguous(self):
         bands = np.tile(np.arange(SIZE, dtype=np.float32) % 4 * 10, (SIZE, 1))
         self.assertIsNone(displacement(bands, bands))
+        self.assertIsNone(FrontalAnchor(bands).register(bands))
+
+    def test_front_reacquires_after_repeated_alternating_turns(self):
+        for _ in range(6):
+            self.frame()
+        original = self.tracker.views[0, 0].copy()
+        for side in (-1, 1, -1, 1):
+            for yaw in (16, 32, 48, 32, 16):
+                for _ in range(5):
+                    self.frame(yaw=side*yaw)
+            # Return with a larger pose error than the old search allowed.
+            pose = self.frame(error=(side*9., -2.))
+            self.assertTrue(self.tracker.front_locked)
+            np.testing.assert_allclose(pose.center, self.center, atol=.20)
+        np.testing.assert_array_equal(original, self.tracker.views[0, 0])
+
+    def test_profile_reacquires_without_previous_motion(self):
+        for _ in range(6):
+            self.frame()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'profile.npz'
+            self.tracker.save(path)
+            self.tracker.load(self.location, path)
+            pose = self.frame(error=(8., -3.))
+            np.testing.assert_allclose(pose.center, self.center, atol=.2)
+        self.frame(blank=True)
+        self.assertFalse(self.tracker.front_locked)
+        self.tracker.reset()
+        self.assertIsNone(self.tracker.frontal)
+
+    def test_front_rejects_unrelated_texture_and_out_of_range_shift(self):
+        for _ in range(6):
+            self.frame()
+        anchor = self.tracker.frontal
+        reference = self.tracker.views[0, 0]
+        self.assertIsNone(anchor.register(np.roll(reference, 17, axis=0)))
+        self.assertIsNone(anchor.register(np.flipud(reference)))
+        sparse = np.zeros_like(reference)
+        sparse[:48, :48] = reference[:48, :48]
+        self.assertIsNone(anchor.register(sparse))
+
+    def test_small_real_motion_and_pose_jitter_at_cross_and_base(self):
+        # The real image moves independently of errors in pose translation,
+        # rotation and scale. Measure both ends, not just the center.
+        self.patch.samples = np.array([[0., -.21, 0.], [0., .21, 0.]])
+        rng = np.random.default_rng(567)
+        for _ in range(6):
+            self.frame()
+        errors = []
+        for i in range(80):
+            shift = np.array([1.5*np.sin(i/8), .8*np.sin(i/5)])
+            center = self.center + shift
+            image = cv2.warpAffine(self.image, np.column_stack((np.eye(2), shift)), self.image.shape)
+            noisy = np.clip(image + rng.normal(0., 2., image.shape), 0, 255).astype(np.uint8)
+            frame = cv2.cvtColor(noisy, cv2.COLOR_GRAY2BGR)
+            rotation = cv2.Rodrigues(np.radians(rng.normal(0., .5, 3)))[0]
+            basis = DENSITY * (1 + rng.normal(0., .006)) * rotation[:, :2]
+            guess = center + rng.normal(0., .35, 2)
+            pose = Projection(guess, basis, self.patch.samples @ basis + guess, np.zeros((4, 2)))
+            self.t += 1/60
+            refined = self.tracker.refine(frame, self.patch, pose, rotation, self.t)
+            actual = np.vstack((refined.center, refined.samples))
+            expected = np.vstack((center, center + self.patch.samples[:, :2]*DENSITY))
+            errors.append(actual - expected)
+        jitter = np.sqrt(np.mean(np.sum(np.diff(errors, axis=0)**2, axis=2), axis=0))
+        self.assertTrue(np.all(jitter < .15), jitter)
+        self.assertLess(np.percentile(np.linalg.norm(errors, axis=2), 95), .2)
 
     def test_frontal_view_requires_four_consistent_images(self):
         for _ in range(3):

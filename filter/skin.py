@@ -34,7 +34,7 @@ def displacement(reference, current, *, strict=False):
         patch = reference[y-r:y+r, x-r:x+r]
         r += SEARCH
         tile = current[y-r:y+r, x-r:x+r]
-        if cv2.meanStdDev(patch)[1][0, 0] < 1.2:
+        if cv2.meanStdDev(patch)[1][0, 0] < (1.2 if strict else .50):
             continue
         scores = cv2.matchTemplate(tile, patch, cv2.TM_CCOEFF_NORMED)
         _, peak, _, (i, j) = cv2.minMaxLoc(scores)
@@ -70,6 +70,64 @@ def _extract(frame, grid, projected):
     return cv2.GaussianBlur(gray, (5, 5), .85) - cv2.GaussianBlur(gray, (15, 15), 3.)
 
 
+class FrontalAnchor:
+    """Register the original skin directly, independently of the last turn."""
+
+    def __init__(self, reference):
+        # Leave a 16-sample margin for recovering after a bad pose estimate.
+        # Clip very strong edges so hair or a moving eyebrow cannot dominate.
+        self.limit = max(2., 3. * float(np.median(np.abs(reference))) * 1.48)
+        patch = np.clip(reference, -self.limit, self.limit)
+        self.template = patch[16:80, 16:80].copy()
+        self.norm = cv2.norm(self.template)
+        # Lucas-Kanade with fixed gradients. The template is immutable, so
+        # the six gradient images and the least-squares solve can be cached.
+        x, y = np.meshgrid(np.arange(64, dtype=np.float32) - 31.5,
+                           np.arange(64, dtype=np.float32) - 31.5)
+        gx = cv2.Scharr(patch, -1, 1, 0, scale=1/32)[16:80, 16:80]
+        gy = cv2.Scharr(patch, -1, 0, 1, scale=1/32)[16:80, 16:80]
+        jac = np.stack([gx, gy, gx*x, gy*x, gx*y, gy*y]).reshape(6, -1)
+        gram = jac @ jac.T
+        prior = np.diag([.02, .02, 12., 12., 12., 12.]) * max(1., gram[0,0]+gram[1,1])
+        self.solve = np.linalg.solve(gram + prior, jac).astype(np.float32)
+
+    def register(self, patch):
+        current = np.clip(patch, -self.limit, self.limit)
+        scores = cv2.matchTemplate(current, self.template, cv2.TM_CCOEFF_NORMED)
+        _, peak, _, (i, j) = cv2.minMaxLoc(scores)
+        if peak < .48 or min(i, j) == 0 or max(i, j) == 32:
+            return None
+        shift = np.array([i-16 + _peak(*scores[j, i-1:i+2]),
+                          j-16 + _peak(*scores[j-1:j+2, i])])
+        scores[max(0, j-3):j+4, max(0, i-3):i+4] = -1
+        if peak - scores.max() < .10 or np.linalg.norm(shift) > 14.:
+            return None
+        linear = np.eye(2)
+        for _ in range(4):
+            # Map template samples into the live normalized patch.
+            warp = np.column_stack((linear.T, 47.5 + shift - 31.5*linear.sum(0)))
+            aligned = cv2.warpAffine(current, warp, (64, 64),
+                                     flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+            aligned *= self.norm / max(1e-6, cv2.norm(aligned))
+            step = self.solve @ (self.template - aligned).ravel()
+            shift += step[:2]
+            linear += step[2:].reshape(2, 2)
+            if np.linalg.norm(step[:2]) + 32*np.linalg.norm(step[2:]) < .012:
+                break
+        if (np.linalg.norm(linear - np.eye(2)) > .085 or np.linalg.norm(shift) > 14.
+                or np.linalg.norm(step[:2]) > .2):
+            return None
+        # Three quadrants must agree. A single feature or edge is insufficient.
+        def quadrants(image):
+            return image.reshape(2, 32, 2, 32).transpose(0, 2, 1, 3).reshape(4, -1)
+        a, b = quadrants(self.template), quadrants(aligned)
+        energy = np.sqrt((a*a).sum(1) * (b*b).sum(1))
+        quality = (a*b).sum(1) / np.maximum(energy, 1e-6)
+        if (quality > .55).sum() < 3 or quality.mean() < .58:
+            return None
+        return shift, linear - np.eye(2), float(quality.mean())
+
+
 class SkinTracker:
     """Small view library anchored to one location, independent of the artwork."""
 
@@ -79,6 +137,7 @@ class SkinTracker:
     def reset(self, location=None):
         self.location = location
         self.views = {}
+        self.frontal = None
         self.pending = []
         self.pending_key = None
         self.surface = None
@@ -88,8 +147,11 @@ class SkinTracker:
     def clear_motion(self):
         self.last = self.last_match = None
         self.guard = self.active_view = None
+        self.previous_pose = None
+        self.front_locked = False
         self.confirmed = False
         self.offset = np.zeros(2)
+        self.deformation = np.zeros((2, 2))
         self.pending.clear()
 
     def save(self, path=PROFILE):
@@ -111,7 +173,7 @@ class SkinTracker:
         if (keys.ndim != 2 or keys.shape[1] != 2 or not 1 <= len(keys) <= 56 or
                 keys.dtype.kind not in 'iu' or np.any(keys < VIEW_MIN) or np.any(keys > VIEW_MAX) or
                 patches.shape != (len(keys), SIZE, SIZE) or patches.dtype != np.float32 or
-                not np.isfinite(patches).all() or not np.isfinite(keys).all()):
+                not np.isfinite(patches).all() or np.any(np.abs(patches) > 255)):
             raise ValueError('Invalid skin profile.')
         views = dict(zip(map(tuple, keys), patches))
         if (0, 0) not in views or len(views) != len(keys):
@@ -163,17 +225,27 @@ class SkinTracker:
         patch = _extract(frame, self.grid, projected) if facing > .38 and unit >= 55 else None
         self.confirmed = False
         match = None
+        direct = None
+        view_distance = np.linalg.norm(view)
         if patch is not None:
-            # Hysteresis avoids switching templates back and forth at a bin edge.
-            distances = {k: math.hypot(view[0]-k[0], view[1]-k[1]) for k in self.views}
-            nearest = sorted(distances, key=lambda k: distances[k] - .22*(k == self.active_view))
-            for k in nearest[:2]:
-                if distances[k] > 1.65:
-                    continue
-                match = displacement(self.views[k], patch)
-                if match is not None:
-                    self.active_view = k
-                    break
+            if (0, 0) in self.views and view_distance < 1.30:
+                if self.frontal is None:
+                    self.frontal = FrontalAnchor(self.views[0, 0])
+                direct = self.frontal.register(patch)
+                if direct is not None:
+                    match, deformation, quality = direct
+                    self.active_view = (0, 0)
+            if direct is None:
+                # Hysteresis avoids switching templates back and forth at a bin edge.
+                distances = {k: math.hypot(view[0]-k[0], view[1]-k[1]) for k in self.views}
+                nearest = sorted(distances, key=lambda k: distances[k] - .22*(k == self.active_view))
+                for k in nearest[:2]:
+                    if distances[k] > 1.65:
+                        continue
+                    match = displacement(self.views[k], patch)
+                    if match is not None:
+                        self.active_view = k
+                        break
             if recovering and self.guard is not None:
                 # Freeze the reference from before the detection gap.
                 # Successive optical-flow estimates cannot validate each other.
@@ -184,7 +256,27 @@ class SkinTracker:
                         self.confirmed = True
                         if match is None:
                             match = anchor_shift + delta
-        if match is not None:
+        self.front_locked = direct is not None
+        if self.front_locked:
+            self.last_match = now
+            # A well-supported correction cancels this frame's model error.
+            # Don't blend it with the offset left over from a sideways view.
+            trust = 1 - fade(quality, .60, .90)
+            target = deformation * fade(view_distance, .55, 1.30)
+            # When the model is already steady, reject camera grain in the
+            # residual. A return from a turn or real motion releases this gate.
+            quiet = 0.
+            if self.previous_pose is not None:
+                last_center, last_tangent = self.previous_pose
+                travel = (np.linalg.norm(projected.center - last_center)
+                          + .2*np.linalg.norm(tangent - last_tangent))
+                change = np.linalg.norm(match-self.offset) + 24*np.linalg.norm(target-self.deformation)
+                quiet = fade(travel, .01, .075) * fade(change, .14, .45)
+            gain = 1 - math.exp(-dt/(.003 + .023*(1-trust) + .115*quiet))
+            self.offset += (match - self.offset) * gain
+            self.deformation += (target - self.deformation) * gain
+            self.status = 'Skin locked'
+        elif match is not None:
             self.last_match = now
             # Limit correction to 4% of neutral eye span. The pose already
             # carries large motions, so only the registration error is filtered.
@@ -204,7 +296,10 @@ class SkinTracker:
                 remaining = fade(age, .050, .210)
                 self.offset *= remaining / max(1e-8, fade(age-dt, .050, .210))
             self.status = 'Pose only' if self.views else 'Face forward to learn skin'
-        frontal = not self.views and np.linalg.norm(view) < .4
+        if direct is None:
+            self.deformation *= math.exp(-dt/.044)
+        self.previous_pose = (projected.center, tangent) if direct is not None else None
+        frontal = not self.views and view_distance < .4
         if learn and not recovering and patch is not None:
             self.guard = (now, patch, self.offset.copy())
         if (learn and not recovering and patch is not None and key not in self.views
@@ -213,6 +308,8 @@ class SkinTracker:
             self._learn(key, patch, np.zeros(2) if frontal else match)
         else:
             self.pending.clear()
-        correction = self.offset @ tangent / DENSITY
-        return Projection(projected.center + correction, projected.basis,
-                          projected.samples + correction, projected.outline)
+        uv = self.offset / DENSITY
+        center = projected.center + uv @ tangent + ((uv*uv) @ surface.curvature)*projected.basis[2]
+        basis = projected.basis.copy()
+        basis[:2] += self.deformation @ tangent + np.outer(2*surface.curvature*uv, basis[2])
+        return Projection(center, basis, surface.samples @ basis + center, projected.outline)

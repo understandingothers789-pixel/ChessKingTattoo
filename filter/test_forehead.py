@@ -1,5 +1,6 @@
 """Exercise the real preset against the reference face bundled with the model."""
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -15,6 +16,7 @@ from geometry import load_prop
 from motion import FLOW_ANCHORS, motion_bridge
 from pose3d import reference_quad, rigid_fit, span
 from renderer import Temporal, composite, filter_texture, projection
+from skin import SkinTracker
 
 BASE = Path(__file__).resolve().parent
 
@@ -75,6 +77,52 @@ class ForeheadTest(unittest.TestCase):
                     error = (np.column_stack((u, v)) - uv[inside]) @ edges
                     self.assertGreater(visible.mean(), .95)
                     self.assertLess(np.median(np.linalg.norm(error, axis=1)), 2.)
+
+    def test_rendered_ink_returns_to_same_curved_patch(self):
+        # Render a known skin texture on the curved patch. Add a deliberate
+        # 10 px error only to the estimated head, alternating sides on return.
+        rng = np.random.default_rng(88)
+        tracker = SkinTracker()
+        texture = filter_texture(self.asset, 90)
+        patch = replace(self.surface, texture=np.eye(2))
+        skin = cv2.GaussianBlur(rng.normal(140, 15, (200, 200)).astype('float32'), (5, 5), .95)
+        x = np.arange(320, dtype=np.float32)[None, :]
+        y = np.arange(320, dtype=np.float32)[:, None]
+        errors = []
+
+        def centroid(frame, projected, face):
+            output = frame.copy()
+            composite(output, texture, self.surface, projected, .85, face)
+            ink = (frame.astype('float32') - output).sum(axis=2)
+            moments = cv2.moments(ink)
+            self.assertGreater(moments['m00'], 0.)
+            return np.array([moments['m10'], moments['m01']]) / moments['m00']
+
+        for i in range(170):
+            turn, phase = divmod(i - 10, 40)
+            side = 0 if turn < 0 else (1 if turn % 2 == 0 else -1)
+            yaw = side * 45 * np.sin(min(1., phase/34) * np.pi)
+            # Return facing the camera at a different place on the screen.
+            face = self.rotate(yaw) + [30*np.sin(i/19)-74, -12*np.sin(i/7)-19, 0]
+            truth = self.project(face)[0]
+            u, v, _ = patch.inverse_map(truth, x, y, skin.shape)
+            pixels = cv2.remap(skin, u, v, cv2.INTER_LINEAR, borderValue=140)
+            pixels += rng.normal(0, 1.8, pixels.shape)
+            frame = cv2.cvtColor(pixels.astype(np.uint8), cv2.COLOR_GRAY2BGR)
+            estimate = face
+            if side:
+                rotation = cv2.Rodrigues(np.radians(rng.normal(0, .3, 3)))[0]
+                pivot = np.r_[truth.center, 0.]
+                estimate = (face-pivot) @ rotation * (1+rng.normal(0, .004)) + pivot
+                estimate[:, 0] += side * 10 * min(phase/15, 1.)
+            fit = rigid_fit(self.face, estimate)
+            pose = projection(self.surface, self.face, estimate, fit)[0]
+            aligned = tracker.refine(frame, self.surface, pose, fit[0], i/60)
+            if side and phase >= 34:
+                actual = centroid(frame, aligned, estimate)
+                errors.append(np.linalg.norm(actual - centroid(frame, truth, face)))
+        self.assertEqual(len(errors), 24)
+        self.assertLess(np.percentile(errors, 95), 1., errors)
 
     def test_far_side_occludes_and_near_side_stays_visible(self):
         texture = filter_texture(self.asset, 90)

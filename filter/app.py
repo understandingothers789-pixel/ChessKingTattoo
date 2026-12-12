@@ -529,7 +529,10 @@ def run():
                                 filt.reset()
                                 calibrating = False
                                 mesh_key = None
-                                notice.set('Calibrated. Face forward, then slowly turn and nod to learn skin views.')
+                                if flags['skin_tracking'].get() and flags['mesh'].get():
+                                    notice.set('Calibrated. Look for Front locked before turning. Soft light helps.')
+                                else:
+                                    notice.set('Calibrated. Enable curved tracking and skin texture to lock onto skin.')
                         else:
                             samples = []
                     h, w = tracking_shape[:2]
@@ -604,7 +607,8 @@ def run():
                                             recovering=recovering)
                     if recovering and skin.confirmed:
                         filt.skin_confirmed = frame_ts
-                    reason += f' | {skin.status} ({len(skin.views)} views)'
+                    state = 'Front locked' if skin.front_locked else skin.status
+                    reason += f' | {state} ({len(skin.views)} views)'
                 else:
                     skin.clear_motion()
                 if recovering:
