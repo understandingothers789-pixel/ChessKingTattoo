@@ -74,7 +74,7 @@ def _extract(frame, grid, projected):
 
 
 class FrontalAnchor:
-    """Register the original skin directly, independently of the last turn."""
+    """Register a fixed skin view with the current surface patch."""
 
     def __init__(self, reference):
         # Leave a 16-sample margin for recovering after a bad pose estimate.
@@ -130,6 +130,26 @@ class FrontalAnchor:
             return None
         return shift, linear - np.eye(2), float(quality.mean())
 
+    def residual(self, patch):
+        """Check the corrected surface against fresh camera samples."""
+        aligned = np.clip(patch[16:80, 16:80], -self.limit, self.limit)
+        aligned *= self.norm / max(1e-6, cv2.norm(aligned))
+        error = self.template - aligned
+        step = self.solve @ error.ravel()
+        if (cv2.norm(error) > .92*self.norm or np.linalg.norm(step[:2]) > .60
+                or np.linalg.norm(step[2:]) > .025):
+            return None
+        return step[:2], step[2:].reshape(2, 2)
+
+
+def _correct(surface, projected, tangent, offset, deformation):
+    """Shift on the quadratic surface and update its tangent at the new point."""
+    uv = offset / DENSITY
+    center = projected.center + uv @ tangent + ((uv*uv) @ surface.curvature)*projected.basis[2]
+    basis = projected.basis.copy()
+    basis[:2] += deformation @ tangent + np.outer(2*surface.curvature*uv, basis[2])
+    return Projection(center, basis, surface.samples @ basis + center, projected.outline)
+
 
 class SkinTracker:
     """Small view library anchored to one location, independent of the artwork."""
@@ -141,6 +161,7 @@ class SkinTracker:
         self.location = location
         self.views = {}
         self.frontal = None
+        self.side_anchors = {}
         self.pending = []
         self.pending_key = None
         self.surface = None
@@ -209,6 +230,57 @@ class SkinTracker:
             if displacement(candidate, aligned) is not None:
                 self.views[key] = candidate
 
+    def _register(self, frame, surface, projected, tangent, patch, view, facing):
+        # Always try the immutable calibration first, even far from frontal.
+        # At a grazing angle the same skin can become severely compressed.
+        # There we require a verified full fit and avoid learning new views.
+        def fit(anchor):
+            result = anchor.register(patch)
+            if result is None:
+                return None
+            shift, deformation, quality = result
+            corrected = _correct(surface, projected, tangent, shift, deformation)
+            check = _extract(frame, self.grid, corrected)
+            if check is None:
+                return None
+            residual = anchor.residual(check)
+            if residual is None:
+                return None
+            delta, strain = residual
+            shift += delta
+            deformation += strain
+            if np.linalg.norm(shift) > 14. or np.linalg.norm(deformation) > .085:
+                return None
+            return shift, deformation, quality, check
+
+        if self.frontal is None:
+            self.frontal = FrontalAnchor(self.views[0, 0])
+        direct = fit(self.frontal)
+        if direct is not None:
+            self.active_view = (0, 0)
+            return direct, None
+
+        # Hysteresis avoids switching side templates back and forth at a bin edge.
+        distances = {k: math.hypot(view[0]-k[0], view[1]-k[1]) for k in self.views}
+        nearest = sorted(distances, key=lambda k: distances[k] - .22*(k == self.active_view))
+        nearby = [k for k in nearest if distances[k] <= 1.65][:2]
+        for k in nearby:
+            if k == (0, 0):
+                continue
+            if k not in self.side_anchors:
+                self.side_anchors[k] = FrontalAnchor(self.views[k])
+            direct = fit(self.side_anchors[k])
+            if direct is not None:
+                self.active_view = k
+                return direct, None
+        if facing > .38:
+            for k in nearby:
+                shift = displacement(self.views[k], patch)
+                if shift is not None:
+                    self.active_view = k
+                    return None, shift
+        return None, None
+
     def refine(self, frame, surface, projected, rotation, now, learn=True, recovering=False):
         if self.surface is not surface:
             axis = (np.arange(SIZE) - (SIZE-1)/2) / DENSITY
@@ -229,31 +301,17 @@ class SkinTracker:
         tangent = projected.basis[:2] + np.outer(surface.slope, projected.basis[2])
         unit = np.linalg.norm(projected.basis) / math.sqrt(2)
         facing = np.linalg.det(tangent) / max(1., unit**2)
-        patch = _extract(frame, self.grid, projected) if facing > .38 and unit >= 55 else None
+        patch = _extract(frame, self.grid, projected) if facing > .25 and unit >= 55 else None
         self.confirmed = False
         match = None
         direct = None
         view_distance = np.linalg.norm(view)
         if patch is not None:
-            if (0, 0) in self.views and view_distance < 1.30:
-                if self.frontal is None:
-                    self.frontal = FrontalAnchor(self.views[0, 0])
-                direct = self.frontal.register(patch)
+            if self.views:
+                direct, match = self._register(frame, surface, projected, tangent, patch, view, facing)
                 if direct is not None:
-                    match, deformation, quality = direct
-                    self.active_view = (0, 0)
-            if direct is None:
-                # Hysteresis avoids switching templates back and forth at a bin edge.
-                distances = {k: math.hypot(view[0]-k[0], view[1]-k[1]) for k in self.views}
-                nearest = sorted(distances, key=lambda k: distances[k] - .22*(k == self.active_view))
-                for k in nearest[:2]:
-                    if distances[k] > 1.65:
-                        continue
-                    match = displacement(self.views[k], patch)
-                    if match is not None:
-                        self.active_view = k
-                        break
-            if recovering and self.guard is not None:
+                    match, deformation, quality, check = direct
+            if recovering and self.guard is not None and facing > .38:
                 # Freeze the reference from before the detection gap.
                 # Successive optical-flow estimates cannot validate each other.
                 stamp, anchor, anchor_shift = self.guard
@@ -263,13 +321,13 @@ class SkinTracker:
                         self.confirmed = True
                         if match is None:
                             match = anchor_shift + delta
-        self.front_locked = direct is not None
-        if self.front_locked:
+        self.front_locked = direct is not None and self.active_view == (0, 0) and view_distance < 1.30
+        if direct is not None:
             self.last_match = now
             # A well-supported correction cancels this frame's model error.
             # Don't blend it with the offset left over from a sideways view.
             trust = 1 - fade(quality, .60, .90)
-            target = deformation * fade(view_distance, .55, 1.30)
+            target = deformation
             # When the model is already steady, reject camera grain in the
             # residual. A return from a turn or real motion releases this gate.
             quiet = 0.
@@ -307,16 +365,18 @@ class SkinTracker:
             self.deformation *= math.exp(-dt/.044)
         self.previous_pose = (projected.center, tangent) if direct is not None else None
         frontal = not self.views and view_distance < .4
-        if learn and not recovering and patch is not None:
+        can_learn = learn and not recovering and patch is not None and facing > .38
+        if can_learn:
             self.guard = (now, patch, self.offset.copy())
-        if (learn and not recovering and patch is not None and key not in self.views
+        if (can_learn and key not in self.views
                 and VIEW_MIN[0] <= key[0] <= VIEW_MAX[0] and VIEW_MIN[1] <= key[1] <= VIEW_MAX[1]
                 and (frontal or match is not None)):
-            self._learn(key, patch, np.zeros(2) if frontal else match)
+            # Save the resampled view so rotation and scale errors do not
+            # get baked into the reference used on subsequent turns.
+            if direct is not None:
+                self._learn(key, check, np.zeros(2))
+            else:
+                self._learn(key, patch, np.zeros(2) if frontal else match)
         else:
             self.pending.clear()
-        uv = self.offset / DENSITY
-        center = projected.center + uv @ tangent + ((uv*uv) @ surface.curvature)*projected.basis[2]
-        basis = projected.basis.copy()
-        basis[:2] += self.deformation @ tangent + np.outer(2*surface.curvature*uv, basis[2])
-        return Projection(center, basis, surface.samples @ basis + center, projected.outline)
+        return _correct(surface, projected, tangent, self.offset, self.deformation)

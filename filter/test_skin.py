@@ -25,7 +25,7 @@ class SkinTest(unittest.TestCase):
         self.t = 0.
 
     def frame(self, yaw=0, roll=0, error=(0., 0.), blank=False, learn=True,
-              down=0., recovering=False):
+              down=0., recovering=False, pose_roll=0., pose_scale=1.):
         self.t += 1/60
         rotation = cv2.Rodrigues(np.radians([-down, yaw, roll]))[0]
         basis = DENSITY * rotation[:, :2]
@@ -35,6 +35,8 @@ class SkinTest(unittest.TestCase):
         if blank:
             plane[:] = 130
         frame = cv2.cvtColor(plane, cv2.COLOR_GRAY2BGR)
+        # Perturb only the model. The image above retains the true pose.
+        basis = pose_scale * basis @ cv2.getRotationMatrix2D((0, 0), pose_roll, 1.)[:, :2]
         pose = Projection(self.center + error, basis, np.zeros((4, 2)), np.zeros((4, 2)))
         return self.tracker.refine(frame, self.patch, pose, rotation, self.t, learn, recovering)
 
@@ -70,6 +72,54 @@ class SkinTest(unittest.TestCase):
         self.assertEqual(self.tracker.status, 'Skin locked')
         np.testing.assert_allclose(aligned.center, self.center, atol=.35)
         self.assertEqual(len(self.tracker.views), 1)
+
+    def test_first_turn_corrects_cross_and_base_without_a_saved_side_view(self):
+        self.patch.samples = np.array([[0., -.21, 0.], [0., .21, 0.]])
+        for _ in range(6):
+            self.frame()
+        for yaw, down in ((32., 0.), (-36., 0.), (0., 42.)):
+            pose = self.frame(yaw=yaw, down=down, error=(6., -3.), learn=False,
+                              pose_roll=1.5, pose_scale=1.015)
+            rotation = cv2.Rodrigues(np.radians([-down, yaw, 0.]))[0]
+            truth = self.center + self.patch.samples @ (DENSITY * rotation[:, :2])
+            self.assertFalse(self.tracker.front_locked)
+            self.assertEqual(self.tracker.status, 'Skin locked')
+            np.testing.assert_allclose(pose.samples, truth, atol=.35)
+        self.assertEqual(len(self.tracker.views), 1)
+
+    def test_learned_side_recovers_if_front_match_fails(self):
+        for _ in range(6):
+            self.frame()
+        for _ in range(5):
+            self.frame(yaw=32., pose_roll=1.5, pose_scale=1.015)
+        with patch.object(self.tracker.frontal, 'register', return_value=None):
+            self.tracker.clear_motion()
+            pose = self.frame(yaw=32., error=(8., 1.))
+            self.assertIn(self.tracker.active_view, self.tracker.side_anchors)
+            np.testing.assert_allclose(pose.center, self.center, atol=.3)
+            np.testing.assert_allclose(pose.basis[1], [0., DENSITY], atol=1.)
+        self.tracker.reset()
+        self.assertFalse(self.tracker.side_anchors)
+
+    def test_grazing_view_does_not_replace_guard_or_learn(self):
+        for _ in range(6):
+            self.frame()
+        guard = self.tracker.guard
+        for _ in range(6):
+            self.frame(yaw=72.)
+        self.assertIs(self.tracker.guard, guard)
+        self.assertEqual(len(self.tracker.views), 1)
+        self.frame(yaw=72., recovering=True)
+        self.assertFalse(self.tracker.confirmed)
+
+    def test_rejects_inconsistent_second_sample(self):
+        for _ in range(6):
+            self.frame()
+        reference = self.tracker.views[0, 0]
+        with patch('skin._extract', side_effect=[reference, np.flipud(reference)]):
+            self.frame(yaw=32.)
+        self.assertEqual(self.tracker.status, 'Pose only')
+        self.assertFalse(self.tracker.pending)
 
     def test_low_contrast_and_occlusion(self):
         for _ in range(6):
