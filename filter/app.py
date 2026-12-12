@@ -9,6 +9,7 @@ try:
     from PIL import Image, ImageTk
 except ImportError:
     Image = ImageTk = None  # built-in Tk PPM fallback
+from game_feed import GameFeed
 from geometry import load_prop
 from pose3d import STABLE, absolute_angles, rigid_fit, span
 from motion import Adaptive
@@ -587,12 +588,38 @@ def run():
         if args.obs_bridge:
             from obs_bridge import Publisher
             bridge=Publisher()
-            print('OBS native shared memory: BGRA, no JPEG, no HTTP server.',flush=True)
+            print('OBS native shared memory: BGRA.',flush=True)
         else:
             feed=LocalCameraFeed()
             print('OBS browser fallback:',OBS_URL,flush=True)
     except Exception:
         root.destroy();raise
+    game = None
+    try:
+        game = GameFeed()
+    except (OSError, UnicodeError) as error:
+        print('Mittens sharing unavailable:', error, flush=True)
+
+    def pair(replace=False):
+        try:
+            key = game.pairing_key(replace)
+        except OSError as error:
+            notice.set(f'Could not save Mittens key. {error}')
+            return
+        if replace:
+            notice.set('Old key revoked. Pair Mittens again to resume sharing.')
+        else:
+            root.clipboard_clear()
+            root.clipboard_append(key)
+            notice.set('Private key copied. Paste it only in your local Mittens camera settings.')
+
+    if game is not None:
+        ttk.Button(panel, text='Copy Mittens key', command=pair).grid(row=18, column=0, columnspan=2)
+        ttk.Button(panel, text='Revoke Mittens key', command=lambda: pair(True)).grid(
+            row=18, column=2, columnspan=2)
+    else:
+        ttk.Label(panel, text='Mittens unavailable. Check port 18766 and the key file.').grid(
+            row=18, column=0, columnspan=4)
     preview=None if args.no_preview else CleanPreview(root,close)
     pipe=Pipeline(args);pipe.start()
     try:
@@ -732,6 +759,7 @@ def run():
             if flags['mirror'].get():frame=cv2.flip(frame,1)
             if bridge is not None and not bridge.publish(frame):
                 skipped += 1
+            if game is not None:game.publish(frame)
             if feed is not None:feed.publish(frame)
             if preview is not None and (preview.size is None or preview.window.state()=='normal'):
                 preview.show(frame)
@@ -750,6 +778,7 @@ def run():
                 status.set(f'{w} × {h} camera | {video_fps:.1f} output FPS | {camera_fps:.1f} camera FPS\n{tracking_fps:.1f} tracking FPS\nAI {ms:.1f} ms | result age {age:.0f} ms | {reason}')
     finally:
         pipe.close()
+        if game is not None:game.close()
         if feed is not None:feed.close()
         if bridge is not None:bridge.close()
         if preview is not None:preview.destroy()

@@ -1,56 +1,24 @@
-ChessKingTattoo 6.0.7 Windows package verification on Linux
+ChessKingTattoo 6.1.0 Windows package verification on Linux
 
-Extracted ZIP checks
-- Verified the ZIP, versioned filenames, launcher --help, model and preset.
-  Compiled the bundled Python sources. All four PNGs match 6.0.6.
-  pip check passed.
-- python -m unittest discover ran 61 tests successfully. New checks cover
-  stationary skin followed by a sudden pan, weak detail, moving shade
-  without skin texture and clearing the fallback after a reset.
-- The native shared memory protocol test compiled under GCC C17 and passed.
-- Both default and --sync mode reached Front locked in a 1080p simulation
-  with a moving portrait, real MediaPipe, mock GUI, all four designs and
-  the localhost JPEG feed.
+The ZIP passed integrity and filename checks. Its Python sources compiled,
+the launcher accepted --help and all 64 unittest checks passed. The C17
+shared memory protocol test passed. The native producer code is unchanged.
 
-Uneven lighting and curvature
-Run python checks/shading.py from the repository root. Supply the extracted
-6.0.6 folder as an argument for comparison. Each 160 frame replay assigns
-a steeper, rounder surface to the simulated skin than to the tracker.
-The test varies noise, lighting, motion and the error in the estimated pose.
-It measures three points on the projected king against the known skin
-position. The numbers below are the RMS change in position error between
-consecutive frames, in pixels, after the first 20 frames. Lower is better.
+A simulated native publisher received the same processed frame objects
+as the game publisher even during skipped OBS writes. The HTTP tests
+covered rejection of missing, invalid, expired, replayed and revoked
+proofs, wrong hosts and origins, persistence across service creation,
+no encoding before authorization, newest frame selection and stale data.
+A simulated 1080p webcam with real MediaPipe reached Front locked in
+default and --sync modes through the OBS browser fallback.
 
-                              6.0.6                    6.0.7
-                        Top   Center  Base       Top   Center  Base
-Still                  0.484  0.423  0.441      0.108  0.079  0.125
-Small movement         0.059  0.042  0.069      0.043  0.043  0.048
-Moving shadow          0.371  0.322  0.345      0.154  0.128  0.169
-Dim                    0.711  0.636  0.621      0.242  0.202  0.295
-Turn                   0.288  0.200  0.213      0.104  0.092  0.129
-Shaded turn            0.698  0.627  0.621      0.238  0.162  0.243
-Very little texture    1.367  1.235  1.159      1.178  1.036  1.100
+The supplied JavaScript client ran in Chromium in a sandboxed iframe with
+a null origin. It discovered the service, signed requests, decoded ten
+640 by 360 JPEGs and received 403 after revocation. Cloud browser policy
+blocked direct file navigation. Windows Brave local file storage, permission
+prompts, final game transitions and simultaneous real OBS recording need
+live verification after the game update.
 
-On the shaded turn, 95th percentile center error decreased from 0.927
-to 0.554 px. Some alignment error remains at the base (1.625 px). With
-very little texture, the filter found a skin match in 92 of 160 frames,
-up from zero, and center error at the 95th percentile was still 2.258 px.
-The separate checks/turn.py test showed 2.675 px center error at the
-95th percentile when the temple turned away at 30 to 45 degrees.
-
-A separate portrait replay with recorded landmarks and simulated moving
-shade gave smaller changes. RMS center jitter with the portrait held still
-fell from 0.061 to 0.031 px. During a pan it went from 0.081 to 0.079 px.
-During roll, 95th percentile center error rose from 0.233 to 0.238 px.
-
-Performance and limitations
-Skin tracking took about 1 ms per frame in most shading cases (median).
-With very little detail the median rose from 0.26 to 1.58 ms as the extra
-matching pass ran. A paced 1080p portrait run with the browser feed and no
-preview had a median output interval of 16.99 ms and 27.85 ms at the
-95th percentile. These timings apply to the Linux test machine.
-
-The simulations do not establish stability on an individual face. A live
-Windows webcam and native OBS recording are still needed to evaluate
-appearance, actual frame rate and latency. See the recording check in
-README.txt.
+For 60 forced conversions of a noisy 1080p image to a 640 by 360 JPEG,
+median conversion took 1.48 ms and the 95th percentile took 1.87 ms here.
+This excludes transport and decoding. No Windows FPS guarantee is implied.

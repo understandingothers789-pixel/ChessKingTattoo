@@ -111,6 +111,7 @@ class OutputTest(unittest.TestCase):
             if native:
                 stack.enter_context(patch.object(app.sys, 'platform', 'win32'))
                 stack.enter_context(patch.object(app, 'enable_dpi_awareness'))
+                game = stack.enter_context(patch.object(app,'GameFeed')).return_value
                 publisher = stack.enter_context(patch('obs_bridge.Publisher')).return_value
                 publisher.publish.side_effect = [True, True, True, True, False] * 12
             stack.enter_context(patch.object(app, 'time', clock))
@@ -132,6 +133,11 @@ class OutputTest(unittest.TestCase):
                 packet[2], cv2.cvtColor(packet[2], cv2.COLOR_BGR2GRAY))
             feed = stack.enter_context(patch.object(app, 'LocalCameraFeed')).return_value
             app.run()
+            if native:
+                self.assertEqual(game.publish.call_count, publisher.publish.call_count)
+                for left, right in zip(game.publish.call_args_list, publisher.publish.call_args_list):
+                    self.assertIs(left.args[0], right.args[0])
+                game.close.assert_called_once()
         return [call.args[0] for call in feed.publish.call_args_list]
 
     def test_held_camera_frame_can_be_rescued_by_its_own_result(self):
