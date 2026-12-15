@@ -1,10 +1,10 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Highlights (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Highlights.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Startup Fix (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-StartupFix.zip?download=1)**
 
-**New in Studio Highlights** — Use the arrow keys to play the new two-rook puzzle. Both squares light up after each move. Use **Copy PGN** to share the active line. Toggle **Last move** beside Badges. If a draft opens, click **Rook puzzle**. **Qc3 puzzle** keeps the original challenge available. Both sound presets are original approximations. You can load your own clips.
+**New in Studio Startup Fix** — There is one board HTML. For OBS use the tab that Start_Studio.py opens. Recover older drafts at `http://127.0.0.1:18767/?recover=1`. Use the arrow keys to play the new two-rook puzzle. Both squares light up after each move. Use **Copy PGN** to share the active line. Toggle **Last move** beside Badges. If a draft opens, click **Rook puzzle**. **Qc3 puzzle** keeps the original challenge available. Both sound presets are original approximations. You can load your own clips.
 
-**First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King.json** and select **Chess Studio V604 Puzzle - Live King**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
+**First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King.json** and select **Chess Studio V604 Startup Fix - Live King**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
 
 For a direct webcam without the tattoo, use **Import into OBS - Normal.json** and start with `py -3.12 Start_Studio.py --normal`. The two files are alternatives.
 

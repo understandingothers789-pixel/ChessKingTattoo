@@ -1,4 +1,4 @@
-CHESS STUDIO V604 PUZZLE + LIVE KING 6.1.0
+CHESS STUDIO V604 STARTUP FIX + LIVE KING 6.1.0
 
 First setup on Windows
 1. Extract the whole ZIP to a permanent, writable folder. Close any old
@@ -13,7 +13,7 @@ First setup on Windows
 
    Import into OBS - Live King.json
 
-   Select Chess Studio V604 Puzzle - Live King in the
+   Select Chess Studio V604 Startup Fix - Live King in the
    Scene Collection menu. This is a separate collection. Export any old
    customizations first. They do not transfer automatically.
 4. To start Studio whenever this collection loads, go to Tools > Scripts,
@@ -24,7 +24,9 @@ First setup on Windows
 Daily use
 Open OBS. In the editor click Open capture view when ready to share the
 board. Minimize the editor freely. Stop capture or close the tab to clear
-the board. OBS Chess Board.html reopens the editor while Studio is running.
+the board. Use http://127.0.0.1:18767/ to reopen the live editor.
+OBS Chess Board.html also works offline. Use the Studio tab for OBS.
+Recover an older draft at http://127.0.0.1:18767/?recover=1 while Studio runs.
 Close Filter Controls separately to stop the camera and board server.
 Closing OBS alone does not stop Studio.
 
@@ -94,4 +96,4 @@ to Files/Live King before launch to reuse your tattoo preset.
 Board source (GPL) and build
 https://github.com/understandingothers789-pixel/OBS-Chess-Board/tree/208a519f40816bc2b0ff2e743221c748a55763da
 Apply Files/board-capture.patch to that checkout with git apply.
-Run npm ci and npm run build. Use obs-board/obs-chess-board.html as Files/Board.html.
+Run npm ci and npm run build. Use obs-board/obs-chess-board.html as OBS Chess Board.html.

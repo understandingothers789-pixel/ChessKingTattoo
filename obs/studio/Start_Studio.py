@@ -41,7 +41,7 @@ def main():
 
     from board_server import BoardServer, URL
     try:
-        board = BoardServer((files/'Board.html').read_bytes())
+        board = BoardServer((folder/'OBS Chess Board.html').read_bytes())
     except OSError as error:
         import errno
         if args.from_obs and (error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048):

@@ -8,8 +8,8 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, str(Path('obs/studio').resolve()))
 from board_server import BoardServer, URL
 
-with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Highlights.zip'))) as bundle:
-    html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/Files/Board.html')))
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-StartupFix.zip'))) as bundle:
+    html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/OBS Chess Board.html')))
 with BoardServer(html), sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
     editor=browser.new_page(permissions=['clipboard-read','clipboard-write'])

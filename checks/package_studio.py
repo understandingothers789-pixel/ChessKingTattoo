@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-Highlights'
+name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-StartupFix'
 previous = Path('downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Vertical.zip')
 output = previous.with_name(name+'.zip')
 studio = Path('obs/studio')
@@ -16,13 +16,13 @@ assert b'/state?wait=1' in html.read_bytes()
 with zipfile.ZipFile(previous) as old, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as new:
     for member in old.namelist():
         file = member.split('/',1)[1]
-        if file.startswith('Files/Live King/') or file in ('Files/Board-License.txt','OBS Chess Board.html'):
+        if file.startswith('Files/Live King/') or file == 'Files/Board-License.txt':
             new.writestr(f'{name}/{file}', old.read(member))
     for file in ('START-HERE.txt','Start_Studio.py','prepare_studio.py','board_server.py',
                  'Shorts Placeholder.png','board-capture.patch'):
         folder = '' if file in ('START-HERE.txt','Start_Studio.py') else 'Files/'
         new.write(studio/file,f'{name}/{folder}{file}')
-    new.write(html, f'{name}/Files/Board.html')
+    new.write(html, f'{name}/OBS Chess Board.html')
     new.write(studio/'Chess_Studio.lua',f'{name}/Files/OBS/Lua/Chess_Studio.lua')
     templates = Path('obs/v604')
     layout = next(templates.glob('*Normal*.json'))
@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='Studio Extract ') as directory, zipfile
     assert z.testzip() is None
     z.extractall(directory)
     root = Path(directory)/name
+    assert len(list(root.rglob('*.html')))==1
     for mode in (['--native'], []):
         subprocess.run([sys.executable,str(root/'Start_Studio.py'),'--setup-only',*mode],check=True)
         paths = list(root.rglob('Import*.json'))

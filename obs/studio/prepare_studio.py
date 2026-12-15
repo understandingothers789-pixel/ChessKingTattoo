@@ -136,7 +136,7 @@ def prepare(folder, mode='browser'):
                 if item['source_uuid']==camera['uuid']:
                     item['name'] = camera['name']
     label = 'Normal' if mode=='normal' else 'Live King'
-    data.update(name=f'Chess Studio V604 Puzzle - {label}', current_scene=SCENE, current_program_scene=SCENE)
+    data.update(name=f'Chess Studio V604 Startup Fix - {label}', current_scene=SCENE, current_program_scene=SCENE)
     target = folder/f'Import into OBS - {label}.json'
     content = (json.dumps(data, ensure_ascii=False, indent=2)+'\n').encode()
     if not target.exists() or target.read_bytes() != content:

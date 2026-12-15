@@ -17,11 +17,14 @@ end
 
 local function start()
   local flags = {browser="", native=" --native", normal=" --normal"}
-  local path = script_path() .. "../../../Start_Studio.py"
-  -- Never interpolate settings into the shell. Only accept a local drive path.
-  if package.config:sub(1,1) ~= "\\" or not flags[mode] or
-     not path:match("^%a:[/\\]") or path:find('[%%!"^&|<>%c]') then
-    obs.script_log(obs.LOG_WARNING, "Start Studio manually. Use a simple Windows folder path for automatic startup.")
+  local path = script_path():gsub("\\", "/"):gsub("/+$", "") .. "/../../../Start_Studio.py"
+  -- OBS can omit the hidden mode when a script is re-added manually.
+  if not flags[mode] then
+    obs.script_log(obs.LOG_WARNING, "Unknown camera mode. Select the new Studio collection.")
+    return false
+  end
+  if not path:match("^%a:/") or path:find('[%%!"^&|<>%c]') then
+    obs.script_log(obs.LOG_WARNING, "Cannot launch from this path: "..path..". Run py -3.12 Start_Studio.py manually.")
     return false
   end
   local file = io.open(path, "rb")
@@ -30,7 +33,10 @@ local function start()
     return false
   end
   file:close()
-  os.execute('start "" /min py -3.12 "' .. path:gsub("/", "\\") .. '" --from-obs' .. flags[mode])
+  local result = os.execute('start "" /min py -3.12 "' .. path:gsub("/", "\\") .. '" --from-obs' .. flags[mode])
+  if result~=0 and result~=true then
+    obs.script_log(obs.LOG_WARNING,"Windows could not start Python. Run py -3.12 Start_Studio.py manually.")
+  end
   return false
 end
 
@@ -128,6 +134,14 @@ function script_update(s)
     values[site.key]=v
   end
   mode = obs.obs_data_get_string(s, "mode")
+  if not mode or mode=="" then
+    mode="browser"
+    for _,entry in ipairs({{"LIVE | FACECAM — Standard Camera (select device once)","normal"},
+                           {"LIVE | FACECAM — Chess Potter Native Camera","native"}}) do
+      local src=obs.obs_get_source_by_name(entry[1])
+      if src then mode=entry[2]; obs.obs_source_release(src); break end
+    end
+  end
   auto = obs.obs_data_get_bool(s, "auto")
 end
 function script_load(s)

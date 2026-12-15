@@ -21,7 +21,7 @@ obslua = {
   script_log=function() end
 }
 dofile("obs/studio/Chess_Studio.lua")
-package.config="\\"
+package.config="/"
 io.open=function(name)
   local value=files[name]
   if value then return {read=function() return value end,close=function() end} end
@@ -29,7 +29,10 @@ end
 os.execute=function(cmd) table.insert(commands,cmd) end
 files[path.."../../../Start_Studio.py"]=true
 script_properties()
-script_load({mode="browser",auto=false})
+local lookup=obslua.obs_get_source_by_name
+obslua.obs_get_source_by_name=function() return nil end
+script_load({mode="",auto=false})
+obslua.obs_get_source_by_name=lookup
 timer()
 assert(#commands==0)
 buttons.start()

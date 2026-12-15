@@ -706,7 +706,23 @@ function script_update(settings)
     show_current(math.max(0,current_alpha))
   end
 end
+local attempts=0
+local function initialize()
+  attempts=attempts+1
+  for _,name in ipairs({QUOTE_GROUP,TARGET_TEXT,TARGET_BYLINE}) do
+    local src=obs.obs_get_source_by_name(name)
+    if not src then
+      if attempts==40 then log("Waiting for Studio quote sources. Check the selected collection.") end
+      return
+    end
+    obs.obs_source_release(src)
+  end
+  obs.timer_remove(initialize)
+  ready=true
+  random_begin("sources ready")
+end
 function frontend_event(ev)
+  if not ready then return end
   if ev==obs.OBS_FRONTEND_EVENT_RECORDING_STARTED and reroll_recording then
     random_begin("recording started")
   elseif ev==obs.OBS_FRONTEND_EVENT_STREAMING_STARTED and reroll_streaming then
@@ -719,14 +735,15 @@ function script_load(settings)
   math.randomseed(os.time())
   math.random(); math.random(); math.random()
   obs.obs_frontend_add_event_callback(frontend_event)
-  ready=true
-  ensure_fact_source()
-  random_begin("script loaded")
+  ready=false
+  attempts=0
+  obs.timer_add(initialize,250)
   obs.timer_add(pulse,PULSE_MS)
   log("Loaded 72 fictional sayings and 72 named quotes (144 total)")
 end
 function script_unload()
   ready=false
+  obs.timer_remove(initialize)
   obs.timer_remove(pulse)
   if obs.obs_frontend_remove_event_callback then obs.obs_frontend_remove_event_callback(frontend_event) end
   log("Unloaded")
