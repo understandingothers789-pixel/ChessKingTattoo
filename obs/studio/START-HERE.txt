@@ -1,0 +1,45 @@
+CHESSKINGTATTOO 6.1.0 + OBS V604 GOTHAM DEPTH 50
+
+Extract everything. Keep this folder in place. With Python 3.12 installed,
+type cmd in this folder's File Explorer address bar and press Enter.
+
+   py -3.12 prepare_studio.py
+
+In OBS Studio, use Scene Collection > Import and choose from Import.
+The updated collection has a new name, so your existing collection stays
+separate. The three Lua scripts are configured with local absolute paths.
+
+LIVE KING FACECAM
+If Chess Potter Native Camera already works in OBS, import the LiveKing
+JSON without _Browser and start the bundled filter with
+
+   py -3.12 Start_ChessKingTattoo_v6.1.0.py
+
+If the native plugin is blocked or absent, import the Live King browser
+option (the LiveKing filename ending in _Browser.json) and use
+
+   py -3.12 Start_ChessKingTattoo_v6.1.0.py --browser-feed
+
+This collection already has the Browser Source in the facecam position.
+Use the matching launch command. Normal is also included for a direct webcam.
+OBS Studio itself must already be installed. The native plugin source is
+included. No signed DLL is bundled. The optional Play the Board, Not the
+Clock.png is not bundled and can be relinked if you use it.
+
+OBS CHESS BOARD SCENE
+1. Open Board/obs-chess-board.html in Brave (or use your existing copy).
+2. Click Open capture view in the editor. Leave both windows open and
+   keep the capture popup unminimized and roughly square.
+3. Select 03E | OBS CHESS BOARD — CAPTURE VIEW in OBS.
+4. If the board is blank, open Properties on LIVE | OBS CHESS BOARD —
+   SELECT CAPTURE WINDOW. Choose OBS Chess Board — Capture, the popup.
+   Choose the popup again if you switch browsers.
+
+This is a separate Window Capture source in a copy of the Lichess play
+layout. Use the board editor to change positions. The scene shows the
+clean board on the left and retains the quote and facecam on the right.
+The other chess scenes keep their existing window selections.
+
+The bundled board is the published OBS Chess Board build from commit
+208a519f40816bc2b0ff2e743221c748a55763da. Its source is available at
+https://github.com/understandingothers789-pixel/OBS-Chess-Board/tree/208a519f40816bc2b0ff2e743221c748a55763da
