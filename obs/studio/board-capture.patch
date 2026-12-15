@@ -12,7 +12,7 @@ index 0070404..4ea06ba 100644
  <style>${style}</style>
  </head>
 diff --git a/obs-board/src/App.tsx b/obs-board/src/App.tsx
-index 75295ac..b334dcc 100644
+index 75295ac..9b2184c 100644
 --- a/obs-board/src/App.tsx
 +++ b/obs-board/src/App.tsx
 @@ -1,3 +1,4 @@
@@ -29,10 +29,10 @@ index 75295ac..b334dcc 100644
 +[SetUp "1"]
 +[FEN "kr6/pp6/8/8/8/8/1R4Q1/6K1 w - - 0 1"]
 +
-+1. Rb6!! axb6 (1... a5 2. Ra6#) (1... a6 2. Rxa6#)
++1. Rb6!! a6 (1... a5 2. Ra6#) (1... axb6 2. Qa2#)
 +(1... Rc8 2. Qxb7#) (1... Rd8 2. Qxb7#) (1... Re8 2. Qxb7#)
 +(1... Rf8 2. Qxb7#) (1... Rg8 2. Qxg8#) (1... Rh8 2. Qxb7#)
-+2. Qa2# 1-0`);
++2. Rxa6# 1-0`);
 +}
 +
 +function sacrificePuzzle() {
@@ -62,6 +62,19 @@ index 75295ac..b334dcc 100644
  function example() {
    const p = knightFork();
    const first = p.nodes[1];
+@@ -234,10 +270,10 @@ function useDisplay(display: Display | null, clips: Clip[]) {
+     selected: display?.project.selected ?? "",
+     hint: display?.hint && !active,
+   };
+-  if (active && playback)
++  if (active && playback && !(playback.stepDirection && at >= playback.to))
+     frame.clip = {
+       id: active.node.id,
+-      time: at - active.start,
++      time: playback.stepDirection === -1 ? active.end - at : at - active.start,
+       run: playback.run,
+       playing,
+     };
 @@ -266,6 +302,25 @@ const LiveBoard = memo(function LiveBoard({
    );
  });
@@ -160,7 +173,18 @@ index 75295ac..b334dcc 100644
          if (draft && projectRef.current === initial) {
            projectRef.current = draft.project;
            setProject(draft.project);
-@@ -633,7 +728,33 @@ function Editor() {
+@@ -476,6 +571,10 @@ function Editor() {
+   const [markColor, setMarkColor] = useState<string>(markColors.Gold);
+   const [squareStyle, setSquareStyle] = useState<"fill" | "box">("fill");
+   const [selected, setSelected] = useState<Square | null>(null);
++  const [animateSteps, setAnimateSteps] = useState(() => {
++    try { return localStorage.getItem("studio-animate-steps") === "yes"; }
++    catch { return false; }
++  });
+   const [transport, setTransport] = useState<Transport | null>(null);
+   const run = useRef(0);
+   const [status, setStatus] = useState(
+@@ -633,7 +732,33 @@ function Editor() {
        window.removeEventListener("message", onCaptureMessage);
      };
    }, []);
@@ -194,15 +218,40 @@ index 75295ac..b334dcc 100644
      const current = capture.current;
      if (current?.ready && !current.window.closed) {
        current.window.focus();
-@@ -842,6 +963,7 @@ function Editor() {
+@@ -824,14 +949,14 @@ function Editor() {
+     setHint(false);
+     setAnchorOverlay(null);
+   });
+-  function step(direction: -1 | 1) {
++  function step(direction: -1 | 1, animate = false) {
+     const current = projectRef.current;
+     const currentLine =
+       current.line === project.line && current.nodes === project.nodes
+         ? line
+         : pathTo(current);
+     const shown =
+-      current === project && transport
++      current === project && transport && !transport.stepDirection
+         ? positionAt(timed(transport))?.id
+         : current.selected;
+     const position = Math.max(
+@@ -842,7 +967,15 @@ function Editor() {
        currentLine[
          Math.max(0, Math.min(currentLine.length - 1, position + direction))
        ];
 +    if (next.id !== shown) moveSound(direction === 1 ? next.san : currentLine[position].san);
++    if (next.id === shown && transport?.stepDirection) return;
      if (next.id !== shown || transport) select(next.id);
++    if (animate && next.id !== shown) {
++      const move = timeline(currentLine)[direction === 1 ? position : position - 1];
++      setTransport({from: move.start, to: move.end, at: move.start,
++        epoch: playbackNow(), run: ++run.current, clipId: move.node.id,
++        stepDirection: direction});
++    }
    }
    function play(
-@@ -942,6 +1064,7 @@ function Editor() {
+     audition?: (typeof clips)[number],
+@@ -942,6 +1075,7 @@ function Editor() {
      const old = node.id;
      edit((draft) => {
        const result = appendMove(draft, old, input);
@@ -210,7 +259,29 @@ index 75295ac..b334dcc 100644
        const existingPath = pathTo(draft).some((item) => item.id === result.id);
        if (!existingPath) draft.line = continuation(draft, result.id);
        draft.selected = result.id;
-@@ -1338,7 +1461,8 @@ function Editor() {
+@@ -1083,7 +1217,8 @@ function Editor() {
+       undo(event.shiftKey);
+     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+       event.preventDefault();
+-      step(event.key === "ArrowLeft" ? -1 : 1);
++      const animate = event.shiftKey ? !animateSteps : animateSteps;
++      if (!animate || !event.repeat) step(event.key === "ArrowLeft" ? -1 : 1, animate);
+     } else if (event.key === " " && !target?.closest("button")) {
+       event.preventDefault();
+       toggle();
+@@ -1264,8 +1399,9 @@ function Editor() {
+           : anchorMode;
+   function positionAt(time: number) {
+     const shown = transport && activeClip(clips, transport, time);
+-    if (!shown) return node;
+-    return time - shown.start < phaseStart(shown.node, "On landing")
++    if (!shown || (transport?.stepDirection && time >= transport.to)) return node;
++    const local = transport?.stepDirection === -1 ? shown.end - time : time - shown.start;
++    return local < phaseStart(shown.node, "On landing")
+       ? shown.parent
+       : shown.node;
+   }
+@@ -1338,7 +1474,8 @@ function Editor() {
            </span>
            <div>
              <h1>OBS Chess Board</h1>
@@ -220,7 +291,7 @@ index 75295ac..b334dcc 100644
            </div>
          </div>
          <div className="button-row">
-@@ -1368,7 +1492,7 @@ function Editor() {
+@@ -1368,7 +1505,7 @@ function Editor() {
              Save project
            </button>
            <button className="primary" onClick={openCapture}>
@@ -229,7 +300,39 @@ index 75295ac..b334dcc 100644
                ? "Focus capture view"
                : reconnecting
                  ? "Reconnect capture"
-@@ -1565,7 +1689,7 @@ function Editor() {
+@@ -1454,6 +1591,13 @@ function Editor() {
+               onWheelStep={wheelStep}
+             />
+           </div>
++          <div className="button-row step-mode">
++            <button aria-pressed={animateSteps} onClick={() => {
++              setAnimateSteps(!animateSteps);
++              try { localStorage.setItem("studio-animate-steps", animateSteps ? "no" : "yes"); } catch {}
++            }}>← → {animateSteps ? "Animated" : "Instant"}</button>
++            <small>Click to switch · Shift + arrow uses the other mode</small>
++          </div>
+           <div className="transport">
+             <div className="button-row">
+               <button
+@@ -1465,7 +1609,7 @@ function Editor() {
+               </button>
+               <button
+                 aria-label="Previous position"
+-                onClick={() => step(-1)}
++                onClick={() => step(-1, animateSteps)}
+                 title="Previous position · Scroll up"
+                 disabled={displayIndex <= 0}
+               >
+@@ -1480,7 +1624,7 @@ function Editor() {
+               </button>
+               <button
+                 aria-label="Next position"
+-                onClick={() => step(1)}
++                onClick={() => step(1, animateSteps)}
+                 title="Next position · Scroll down"
+                 disabled={displayIndex >= line.length - 1}
+               >
+@@ -1565,7 +1709,7 @@ function Editor() {
                    reset(example(), "Loaded the knight fork example.", true)
                  }
                >
@@ -238,7 +341,7 @@ index 75295ac..b334dcc 100644
                </button>
                <button
                  className="shorts-open"
-@@ -1651,6 +1775,16 @@ function Editor() {
+@@ -1651,6 +1795,16 @@ function Editor() {
                  Redo
                </button>
                <button onClick={() => void copyFen()}>Copy FEN</button>
@@ -255,7 +358,7 @@ index 75295ac..b334dcc 100644
                <button
                  disabled={line.length < 2}
                  onClick={() =>
-@@ -1663,6 +1797,23 @@ function Editor() {
+@@ -1663,6 +1817,23 @@ function Editor() {
                >
                  Export PGN
                </button>
@@ -279,7 +382,48 @@ index 75295ac..b334dcc 100644
              </div>
            </section>
            <div className="tab-row" role="group" aria-label="Editor panel">
-@@ -1838,7 +1989,7 @@ function Editor() {
+@@ -1700,6 +1871,40 @@ function Editor() {
+                   active={transport?.clipId ? node : visibleNode}
+                   onSelect={select}
+                 />
++                {!!clips.length && <details className="move-times" open={clips.length <= 6}>
++                  <summary>Move timing · seconds</summary>
++                  <small>Before and After are pauses. Total includes effects.</small>
++                  <div className="time-grid">
++                    <b>Move</b><b>Before</b><b>Travel</b><b>After</b><b>Total</b><b>Copy</b>
++                    {clips.map(({node: move, start, end}, i) => (
++                      <React.Fragment key={move.id}>
++                        <button onClick={() => select(move.id)}>{move.san}</button>
++                        {(["before","travel","after"] as const).map(field => (
++                          <input type="number" key={field+move.motion[field]}
++                            aria-label={move.san+" "+field+" seconds"} min={field==="travel" ? .05 : 0}
++                            max={12} step={.05} defaultValue={move.motion[field]/1000}
++                            onKeyDown={e => {
++                              if (e.key==="Escape") e.currentTarget.value=String(move.motion[field]/1000);
++                              if (e.key==="Enter" || e.key==="Escape") e.currentTarget.blur();
++                            }}
++                            onBlur={e => {
++                              const value=e.currentTarget.valueAsNumber;
++                              const ms=Number.isFinite(value) ? Math.max(field==="travel"?50:0,Math.min(12000,Math.round(value*1000))) : move.motion[field];
++                              e.currentTarget.value=String(ms/1000);
++                              if (ms!==move.motion[field]) editNode(n=>{n.motion[field]=ms;}, move.id);
++                            }} />
++                        ))}
++                        <span>{((end-start)/1000).toFixed(2)}</span>
++                        <button title={"Apply timing from move "+(i+1)+" to this line"} onClick={() => {
++                          const {before,travel,after}=move.motion;
++                          const ids=new Set(clips.map(c=>c.node.id));
++                          edit(d=>{d.nodes=d.nodes.map(n=>ids.has(n.id) ?
++                            {...n,motion:{...n.motion,before,travel,after}} : n);});
++                        }}>To all</button>
++                      </React.Fragment>
++                    ))}
++                  </div>
++                </details>}
+                 {shortsPanel ||
+                   (line[1] && (
+                     <button
+@@ -1838,7 +2043,7 @@ function Editor() {
        </main>
        {dialog === "copy-fen" && (
          <Dialog
@@ -288,7 +432,7 @@ index 75295ac..b334dcc 100644
            close={() => setDialog(null)}
            onOpen={(dialog) => {
              const field = dialog.querySelector("textarea");
-@@ -1848,7 +1999,7 @@ function Editor() {
+@@ -1848,7 +2053,7 @@ function Editor() {
          >
            <p>Copy the selected text with Ctrl+C or ⌘C.</p>
            <label>
@@ -611,11 +755,23 @@ index 98ba8ab..a693af3 100644
  }
 
  export function beforeHold(node: Node) {
+diff --git a/obs-board/src/playback.ts b/obs-board/src/playback.ts
+index 64f7e82..5fa2060 100644
+--- a/obs-board/src/playback.ts
++++ b/obs-board/src/playback.ts
+@@ -9,6 +9,7 @@ export type Transport = {
+   epoch: number | null;
+   run: number;
+   clipId?: string;
++  stepDirection?: -1 | 1;
+   range?: NonNullable<Project["range"]>;
+   rate?: number;
+ };
 diff --git a/obs-board/src/styles.css b/obs-board/src/styles.css
-index 96f3144..0fdee65 100644
+index 96f3144..b77f5e6 100644
 --- a/obs-board/src/styles.css
 +++ b/obs-board/src/styles.css
-@@ -1434,3 +1434,22 @@ dialog > * + * {
+@@ -1434,3 +1434,27 @@ dialog > * + * {
      flex-wrap: wrap;
    }
  }
@@ -638,3 +794,8 @@ index 96f3144..0fdee65 100644
 +}
 +.tile.last-to::before { background: #ffdf2191; }
 +.tile.selected::before { inset: 3px; }
++.step-mode { margin: .4rem 0; }
++.move-times { margin: .6rem 0; }
++.move-times summary { cursor:pointer; color:#efcb80; padding:.35rem 0; }
++.time-grid { display:grid; grid-template-columns: 1.15fr repeat(3,1fr) .7fr .95fr; gap:5px; align-items:center; margin-top:8px; font-size:12px; max-height:310px; overflow:auto; min-width:315px; }
++.time-grid input,.time-grid button { padding:5px 3px; min-width:0; font-size:12px; width:100%; }

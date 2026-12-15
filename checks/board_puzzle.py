@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, str(Path('obs/studio').resolve()))
 from board_server import BoardServer, URL
 
-with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Rb6.zip'))) as bundle:
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Timing.zip'))) as bundle:
     html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/OBS Chess Board.html')))
 with BoardServer(html), sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
@@ -54,6 +54,32 @@ with BoardServer(html), sync_playwright() as pw:
     expect(marks).to_have_count(2)
     step('ArrowLeft')
     expect(marks).to_have_count(0)
+    stage=reader.locator('.capture-stage')
+    def timing(label,value):
+        field=editor.get_by_label(label,exact=True)
+        field.fill(str(value))
+        field.press('Enter')
+    timing('Rb6 travel seconds',.7)
+    editor.get_by_role('button',name='To all',exact=True).first.click()
+    timing('a6 after seconds',.35)
+    timing('Rxa6# before seconds',.15)
+    timeline=editor.evaluate("obsChessBoard.getTimeline()")
+    assert [(m['san'],m['end']-m['start']) for m in timeline['moves']]==[('Rb6',800),('a6',1100),('Rxa6#',900)],timeline
+    click('← → Instant')
+    def animate(key,square):
+        step(key)
+        expect(stage).to_have_attribute('data-playing','true',timeout=1500)
+        expect(stage).to_have_attribute('data-playing','false',timeout=2000)
+        expect(reader.locator('[data-piece="'+square+'"]')).to_have_count(1)
+    animate('ArrowRight','b6')
+    animate('ArrowRight','a6')
+    animate('ArrowRight','a6')
+    expect(reader.locator('[data-piece="b6"]')).to_have_count(0)
+    animate('ArrowLeft','b6')
+    expect(reader.locator('[data-piece="a6"]')).to_have_count(1)
+    step('Shift+ArrowLeft')
+    expect(reader.locator('[data-piece="a7"]')).to_have_count(1)
+    click('← → Animated')
     editor.on('dialog',lambda d:d.accept())
     click('Qc3 puzzle')
     editor.evaluate('sounds.length=0')

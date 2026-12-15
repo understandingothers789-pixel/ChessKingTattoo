@@ -1,8 +1,10 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Rb6 (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Rb6.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Timing (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Timing.zip?download=1)**
 
-**Studio Rb6** opens on **1. Rb6!! axb6 2. Qa2#** with all nine Black replies available. If a draft opens, click **Rook sacrifice**. Lichess uses online standard move and capture samples. Chess.com tries its default MP3 paths. Both fall back to soft taps if unavailable. Choose **Soft wood (offline)** for local playback only.
+**Arrow keys** — Click **Instant** below the board to animate one move at a time. Shift + arrow temporarily switches modes. Set pauses and travel in seconds under **Moves → Move timing**. **To all** copies a row across the active line.
+
+**Studio Timing** opens on **1. Rb6!! a6 2. Rxa6#** with all nine Black replies available. If a draft opens, click **Rook sacrifice**. Lichess uses online standard move and capture samples. Chess.com tries its default MP3 paths. Both fall back to soft taps if unavailable. Choose **Soft wood (offline)** for local playback only.
 
 **Already using Studio Startup Fix?** Close Studio, replace just `Start_Studio.py` and `OBS Chess Board.html` in your existing bundle with the new copies, then restart. No OBS reimport is needed.
 

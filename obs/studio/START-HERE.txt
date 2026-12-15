@@ -36,7 +36,13 @@ Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
             11 | Shorts - Chess.com Play + Facecam
 
 Board controls
-The starting puzzle is 1. Rb6!! axb6 2. Qa2#. Last move toggles the yellow
+Arrow keys start in Instant mode. Click Instant below the board to switch
+to Animated. Shift + arrow temporarily reverses the mode. The mouse wheel
+always steps instantly. Move timing under Moves shows seconds before,
+during and after each move. Press Enter to commit a value. To all copies
+the three values across the active line. Effects can extend the total.
+
+The starting puzzle is 1. Rb6!! a6 2. Rxa6#. Last move toggles the yellow
 origin and destination squares. If a saved draft opens,
 save your project first and press Rook sacrifice. Qc3 puzzle loads the older challenge. The arrow keys, previous
 and next buttons, and wheel play editor sounds. Use Sound on to mute.
