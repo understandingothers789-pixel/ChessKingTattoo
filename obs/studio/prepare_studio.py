@@ -5,7 +5,9 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 SCENE = '03E | OBS CHESS BOARD — CAPTURE VIEW'
-CAPTURE = 'LIVE | OBS CHESS BOARD — SELECT CAPTURE WINDOW'
+CAPTURE = 'LIVE | OBS CHESS BOARD'
+VERTICAL = '09 | Shorts - OBS Chess Board + Facecam'
+BOARD_URL = 'http://127.0.0.1:18767/#capture=studio'
 
 
 def clone(source, name):
@@ -22,10 +24,20 @@ def add_board(collection):
     new_scene = clone(base, SCENE)
     new_board = clone(board, 'OBS CHESS BOARD | MOVE / RESIZE TOGETHER')
     new_capture = clone(capture, CAPTURE)
-    new_capture.update(mixers=0)
-    new_capture['settings'].update(
-        capture_audio=False, window='OBS Chess Board — Capture - Brave:Chrome_WidgetWin_1:brave.exe',
-        priority=1)
+    new_capture.update(id='browser_source', versioned_id='browser_source', mixers=0,
+                       settings=dict(url=BOARD_URL, is_local_file=False, width=960,
+                                     height=960, shutdown=False))
+    vertical_base = next(s for s in sources if s['name'] == '05 | Shorts - Facecam + Board (No Title)')
+    vertical = clone(vertical_base, VERTICAL)
+    canvas_id = vertical['canvas_uuid']
+    vertical['settings']['order'] = max(
+        s.get('settings', {}).get('order', 0) for s in sources if s.get('canvas_uuid') == canvas_id
+    ) + 1
+    vertical_items = vertical['settings']['items']
+    vertical_items[:] = [i for i in vertical_items if 'Board square highlights' not in i['name']]
+    board_item = next(i for i in vertical_items if i['name'].startswith('V5.60 | UNIVERSAL BOARD CAPTURE'))
+    board_item.update(name=CAPTURE, source_uuid=new_capture['uuid'],
+                      crop_left=0, crop_top=0, crop_right=0, crop_bottom=0)
     for parent in (new_scene, new_board):
         for item in parent['settings']['items']:
             if item['source_uuid'] == board['uuid']:
@@ -41,7 +53,7 @@ def add_board(collection):
                             scale={'x': 1., 'y': 1.}, scale_rel={'x': 1., 'y': 1.})
             if '03C | UNIFORM MARGIN + COORDINATES' in item['name']:
                 item['visible'] = False
-    sources.extend((new_scene, new_capture))
+    sources.extend((new_scene, vertical, new_capture))
     groups.append(new_board)
     order = collection['scene_order']
     index = next(i for i,s in enumerate(order) if s['name'].startswith('03D |'))
@@ -61,6 +73,13 @@ def prepare(folder, mode=None):
             if not path.is_file():
                 raise FileNotFoundError(path)
             entry['path'] = path.as_posix()
+        placeholder = folder/'Files'/'Shorts Placeholder.png'
+        if placeholder.is_file():
+            for source in collection['sources']:
+                if source.get('id') == 'image_source' and source['settings'].get('file') == 'Play the Board, Not the Clock.png':
+                    source['settings']['file'] = placeholder.as_posix()
+        elif mode:
+            raise FileNotFoundError(placeholder)
         add_board(collection)
         collection['name'] += ' + OBS Chess Board'
         variants = [(template.name, collection)]
@@ -84,7 +103,7 @@ def prepare(folder, mode=None):
                     continue
                 label = {'browser': 'Live King (Browser)', 'native': 'Live King (Native)',
                          'normal': 'Normal (Direct Webcam)'}[mode]
-                data.update(name=f'Chess Studio V604 - {label}', current_scene=SCENE,
+                data.update(name=f'Chess Studio V604 + Vertical - {label}', current_scene=SCENE,
                             current_program_scene=SCENE)
                 filename = f'Import into OBS - {label}.json'
             target = output/filename

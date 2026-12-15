@@ -1,8 +1,8 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Bundle (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Simple.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Bundle (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Vertical.zip?download=1)**
 
-Includes Live King, Normal, a preconfigured browser facecam option, all three Lua scripts, and the dedicated OBS Chess Board scene. [Studio bundle setup](obs/studio/START-HERE.txt)
+Includes Live King, Normal, a preconfigured browser facecam option, all three Lua scripts, and dedicated horizontal and vertical OBS Chess Board scenes. [Studio bundle setup](obs/studio/START-HERE.txt)
 
 **[Download ChessKingTattoo 6.1.0 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-Windows.zip?download=1)**
 

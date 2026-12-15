@@ -1,0 +1,116 @@
+diff --git a/obs-board/build.mjs b/obs-board/build.mjs
+index 0070404..befc866 100644
+--- a/obs-board/build.mjs
++++ b/obs-board/build.mjs
+@@ -96,7 +96,7 @@ const html = `<!doctype html>
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'">
+ <title>OBS Chess Board</title>
+ <style>${style}</style>
+ </head>
+diff --git a/obs-board/src/App.tsx b/obs-board/src/App.tsx
+index 75295ac..c0b8dcc 100644
+--- a/obs-board/src/App.tsx
++++ b/obs-board/src/App.tsx
+@@ -266,6 +266,22 @@ const LiveBoard = memo(function LiveBoard({
+   );
+ });
+ 
++const studioBoard = location.origin === "http://127.0.0.1:18767";
++
++function sendStudioBoard(display: Display | null) {
++  return fetch("/state", {
++    method: "POST",
++    headers: {
++      "Content-Type": "application/json",
++      "X-Board-Revision": String(performance.timeOrigin + performance.now()),
++    },
++    body: JSON.stringify(display),
++    keepalive: display === null,
++  }).then((response) => {
++    if (!response.ok) throw new Error("Could not update OBS Chess Board");
++  });
++}
++
+ function Capture({ session }: { session: string }) {
+   const [display, setDisplay] = useState<Display | null>(null);
+   const [connection, setConnection] = useState<
+@@ -284,6 +300,41 @@ function Capture({ session }: { session: string }) {
+     let missed = 0;
+     document.title = "OBS Chess Board — Capture";
+     document.body.classList.add("capture");
++    if (studioBoard && session === "studio") {
++      let stopped = false;
++      let revision = "";
++      let timer = 0;
++      const controller = new AbortController();
++      async function poll() {
++        try {
++          const response = await fetch("/state?after=" + encodeURIComponent(revision), {
++            signal: controller.signal,
++            cache: "no-store",
++          });
++          if (response.status === 200) {
++            const state = await response.json() as Display | null;
++            if (stopped) return;
++            revision = response.headers.get("X-Board-Revision") ?? "";
++            setDisplay(state);
++            setConnection(state ? "connected" : "waiting");
++          } else if (response.status !== 204) {
++            throw new Error("Board server unavailable");
++          }
++        } catch {
++          if (stopped) return;
++          revision = "";
++          setDisplay(null);
++          setConnection("disconnected");
++        }
++        if (!stopped) timer = window.setTimeout(poll, 150);
++      }
++      void poll();
++      return () => {
++        stopped = true;
++        clearTimeout(timer);
++        controller.abort();
++      };
++    }
+     const receiver = (event: MessageEvent) => {
+       if (event.source !== window.opener || event.data?.session !== session)
+         return;
+@@ -633,7 +684,24 @@ function Editor() {
+       window.removeEventListener("message", onCaptureMessage);
+     };
+   }, []);
++  const [studioLive, setStudioLive] = useState(false);
++  useEffect(() => {
++    if (!studioBoard || !studioLive || draftState === "loading") return;
++    void sendStudioBoard(display).catch(() => setStatus("Cannot send to OBS. Check that Studio is running."));
++  }, [studioLive, display, draftState]);
++  useEffect(() => {
++    if (!studioBoard || !studioLive) return;
++    const close = () => { void sendStudioBoard(null).catch(() => {}); };
++    window.addEventListener("pagehide", close);
++    return () => window.removeEventListener("pagehide", close);
++  }, [studioLive]);
+   function openCapture() {
++    if (studioBoard) {
++      if (studioLive) void sendStudioBoard(null).catch(() => {});
++      setStudioLive(!studioLive);
++      setStatus(studioLive ? "OBS capture stopped." : "Board capture active in OBS.");
++      return;
++    }
+     const current = capture.current;
+     if (current?.ready && !current.window.closed) {
+       current.window.focus();
+@@ -1368,7 +1436,7 @@ function Editor() {
+             Save project
+           </button>
+           <button className="primary" onClick={openCapture}>
+-            {connected
++            {studioBoard && studioLive ? "Stop capture" : connected
+               ? "Focus capture view"
+               : reconnecting
+                 ? "Reconnect capture"

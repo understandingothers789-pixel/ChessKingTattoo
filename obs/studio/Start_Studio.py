@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
+import webbrowser
 
 
 def main():
@@ -25,13 +26,26 @@ def main():
     target = prepare(folder, mode)
     if target is None:
         parser.error('The OBS template is missing. Extract the entire ZIP.')
-    if args.setup_only or mode == 'normal':
+    if args.setup_only:
         return 0
+
+    from board_server import BoardServer, URL
+
     app = files / 'Live King'
     command = [sys.executable, str(app / 'Start_ChessKingTattoo_v6.1.0.py')]
     if mode == 'browser':
         command.append('--browser-feed')
-    return subprocess.run(command, cwd=app).returncode
+    try:
+        board = BoardServer((files/'Board.html').read_bytes())
+    except OSError as error:
+        parser.error(f'Cannot start the board service. Close the previous Studio session and retry. {error}')
+    with board:
+        webbrowser.open(URL)
+        if mode == 'normal':
+            input('Board service is running. Press Enter here to stop it. ')
+            return 0
+        return subprocess.run(command, cwd=app).returncode
+
 
 
 if __name__ == '__main__':

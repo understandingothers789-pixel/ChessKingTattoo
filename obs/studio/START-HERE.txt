@@ -9,25 +9,32 @@ This creates Import into OBS - Live King (Browser).json in the same
 folder and starts the tattoo filter. Keep it running.
 
 First time only, in OBS use Scene Collection > Import and pick that
-new JSON. Then select Chess Studio V604 - Live King (Browser) from
+new JSON. Then select Chess Studio V604 + Vertical - Live King (Browser) from
 the Scene Collection menu. It opens on 03E | OBS CHESS BOARD — CAPTURE
 VIEW. If OBS displays a different scene, pick 03E from the Scenes list.
 
-Open OBS Chess Board.html beside Start_Studio.py and click Open capture
-view. If the board is blank, select LIVE | OBS CHESS BOARD — SELECT
-CAPTURE WINDOW in OBS and choose the OBS Chess Board — Capture popup
-in Properties. Keep the editor and the popup open. For later sessions,
-run the same start command and use the collection you already imported.
+In the board editor that Studio opens, click Open capture view.
+OBS receives the board directly without a capture popup. You can
+minimize the editor. Click Stop capture or close the editor tab to clear
+the board. Keep Studio running. To reopen the editor, open OBS Chess
+Board.html in this folder.
+
+Horizontal scene: 03E | OBS CHESS BOARD — CAPTURE VIEW
+Vertical scene: 09 | Shorts - OBS Chess Board + Facecam
+Find the Shorts scene in Aitum's Vertical Scenes dock. It uses the same
+board feed and places the facecam above the board.
 
 Existing native camera users can run Start_Studio.py with --native and
 import the resulting Live King (Native) JSON. --normal prepares the
 direct webcam collection. --setup-only creates the chosen JSON without
 starting the filter. Keep the Files folder with these launch files.
 
-OBS Studio must be installed separately. The optional image Play the
-Board, Not the Clock.png can be relinked if you use it. If you want to
+OBS Studio and Aitum Vertical must already be installed. The old missing
+image is replaced by a bundled chessboard placeholder. If you want to
 carry over a custom tattoo preset, copy settings_v6.1.0.json into
 Files/Live King before starting.
 
 OBS Chess Board source for this bundle
 https://github.com/understandingothers789-pixel/OBS-Chess-Board/tree/208a519f40816bc2b0ff2e743221c748a55763da
+
+Studio integration changes are in Files/board-capture.patch.
