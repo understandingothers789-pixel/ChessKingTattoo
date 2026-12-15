@@ -70,6 +70,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             count = int(self.headers['Content-Length'])
             revision = float(self.headers['X-Board-Revision'])
+            session = float(self.headers.get('X-Board-Session', '0'))
+            if not math.isfinite(session) or not 0 <= session <= revision:
+                return self.reply(400)
             if not 0 < count <= MAX_STATE or not math.isfinite(revision):
                 return self.reply(400)
             body = self.rfile.read(count)
@@ -79,7 +82,11 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError, OSError):
             return self.reply(400)
         with self.server.lock:
-            if revision > self.server.state[0]:
+            # A minimized editor must not clear a newer tab's active capture.
+            if session < self.server.session:
+                return self.reply(409)
+            if session > self.server.session or revision > self.server.state[0]:
+                self.server.session = session
                 self.server.state = revision, body
                 self.server.lock.notify_all()
         self.reply(204)
@@ -91,6 +98,7 @@ class BoardServer:
         self.server.html = html
         self.server.lock = Condition()
         self.server.closing = False
+        self.server.session = 0.
         self.server.state = 0., b'null'
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 

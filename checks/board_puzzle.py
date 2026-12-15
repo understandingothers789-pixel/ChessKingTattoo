@@ -1,0 +1,82 @@
+"""Browser integration checks. Run with Playwright and Chromium installed."""
+import io
+import wave
+from pathlib import Path
+import sys
+import zipfile
+from playwright.sync_api import sync_playwright, expect
+sys.path.insert(0, str(Path('obs/studio').resolve()))
+from board_server import BoardServer, URL
+
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Puzzle.zip'))) as bundle:
+    html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/Files/Board.html')))
+with BoardServer(html), sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
+    editor=browser.new_page(permissions=['clipboard-read','clipboard-write'])
+    editor.set_default_timeout(3000)
+    errors=[]
+    editor.on('pageerror',lambda error:errors.append(str(error)))
+    editor.add_init_script('''window.sounds=[];
+      const start=OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start=function(...args) {
+        window.sounds.push(this.frequency.value); return start.apply(this,args);
+      };''')
+    editor.goto(URL)
+    def click(label):
+        editor.get_by_role('button',name=label,exact=True).click()
+    def step(key='ArrowRight'):
+        editor.keyboard.press(key)
+        return editor.evaluate('sounds.length')
+    click('Open capture view')
+    reader=browser.new_page(viewport={'width':960,'height':960})
+    reader.goto(URL+'/#capture=studio')
+    badge=reader.locator('[data-badge]')
+    expect(reader.locator('.capture-stage')).to_have_attribute('data-connection-state','connected')
+    assert step('ArrowLeft')==0
+    assert step()==3
+    expect(badge).to_have_attribute('data-badge','!!')
+    click('Badges on')
+    expect(badge).to_have_count(0)
+    click('Badges off')
+    click('?')
+    expect(badge).to_have_attribute('data-badge','?')
+    click('!!')
+    expect(badge).to_have_attribute('data-badge','!!')
+    assert step()==9
+    expect(badge).to_have_count(0)
+    assert step()==16
+    assert step()==16
+    assert step('ArrowLeft')==23
+    click('Sound on')
+    assert step('ArrowLeft')==23
+    click('Sound off')
+    editor.get_by_label('Sound preset').select_option('Lichess style')
+    editor.locator('summary').filter(has_text='Customize move sounds').click()
+    editor.get_by_label('Capture sound',exact=True).select_option('Silent')
+    click('Copy PGN')
+    pgn=editor.evaluate('navigator.clipboard.readText()')
+    print(pgn)
+    assert '1. Qc3!! Qxc3 2. Rxb1#' in pgn
+    assert step()==26
+    with io.BytesIO() as sample:
+        with wave.open(sample,'wb') as wav:
+            wav.setparams((1,2,8000,0,'NONE','not compressed'))
+            wav.writeframes(bytes(1600))
+        editor.get_by_label('Check clip').set_input_files(
+            dict(name="test.wav",mimeType="audio/wav",buffer=sample.getvalue()))
+    expect(editor.get_by_label('Check sound',exact=True)).to_have_value('File')
+    other=browser.new_page()
+    other.goto(URL)
+    other.get_by_role('button',name='Paste FEN or PGN').click()
+    other.locator('dialog textarea').fill(pgn.replace('Qc3!!','Qc3'))
+    other.get_by_role('button',name='Load position or game').click()
+    expect(other.locator('.move-ply').filter(has_text='Qc3!!')).to_have_count(1)
+    other.get_by_role('button',name='Open capture view').click()
+    other.keyboard.press('ArrowRight')
+    expect(badge).to_have_attribute('data-badge','!!')
+    editor.close()
+    reader.reload()
+    expect(badge).to_have_attribute('data-badge','!!')
+    assert not errors,errors
+    browser.close()
+print('Passed move audio, mute, presets, badges, copy, and sacrifice import')

@@ -51,6 +51,59 @@ local function tick()
   if mode == "browser" then check(camera, "camera.ready") end
 end
 
+-- Aitum stores transforms per scene. Leave the shared window source alone.
+local sites = {
+  {key="lichess", label="Lichess", scene="10 | Shorts - Lichess + Eval Bar + Facecam",
+   source="LIVE | LICHESS — SELECT DEDICATED BRAVE WINDOW (VIDEO + AUDIO)",
+   left=570, top=146, size=736, margin=32},
+  {key="chesscom", label="Chess.com", scene="11 | Shorts - Chess.com Play + Facecam",
+   source="LIVE | CHESS.COM — DEDICATED BRAVE WINDOW (select once)",
+   left=366, top=147, size=784, margin=0}
+}
+local values = {}
+local function apply_crop(site)
+  local src = obs.obs_get_source_by_name(site.scene)
+  local scene = src and obs.obs_scene_from_source(src)
+  local item = scene and obs.obs_scene_find_source(scene, site.source)
+  local window = item and obs.obs_sceneitem_get_source(item)
+  local w = window and obs.obs_source_get_width(window) or 0
+  local h = window and obs.obs_source_get_height(window) or 0
+  local v = values[site.key]
+  if v and v.left >= v.margin and v.size > 0 and v.left+v.size <= w and v.top+v.size <= h then
+    local crop=obs.obs_sceneitem_crop()
+    crop.left=v.left-v.margin
+    crop.top=v.top
+    crop.right=w-v.left-v.size
+    crop.bottom=h-v.top-v.size
+    obs.obs_sceneitem_set_crop(item,crop)
+  else
+    obs.script_log(obs.LOG_WARNING, site.label..": show the vertical scene, select its window and check crop dimensions.")
+  end
+  if src then obs.obs_source_release(src) end
+  return false
+end
+
+function script_defaults(s)
+  for _,site in ipairs(sites) do
+    for _,k in ipairs({"left","top","size","margin"}) do
+      obs.obs_data_set_default_int(s,site.key.."_"..k,site[k])
+    end
+  end
+end
+
+local function crop_controls(p,site)
+  local function slider(k,label,min,max)
+    obs.obs_properties_add_int_slider(p,site.key.."_"..k,site.label.." "..label.." (px)",min,max,1)
+  end
+  slider("left","board left",0,7680)
+  slider("top","board top",0,4320)
+  slider("size","board size",32,4320)
+  if site.margin > 0 then slider("margin","extra width for eval bar",0,180) end
+  obs.obs_properties_add_button(p,site.key.."_apply","Apply "..site.label.." vertical crop",function()
+    return apply_crop(site)
+  end)
+end
+
 function script_description()
   return "Start the bundled Studio launcher when this collection loads. Close Studio separately to stop camera sharing."
 end
@@ -63,9 +116,17 @@ function script_properties()
     if mode == "browser" then refresh(camera) end
     return false
   end)
+  for _,site in ipairs(sites) do crop_controls(p,site) end
   return p
 end
 function script_update(s)
+  for _,site in ipairs(sites) do
+    local v = {}
+    for _,k in ipairs({"left","top","size","margin"}) do
+      v[k]=obs.obs_data_get_int(s,site.key.."_"..k)
+    end
+    values[site.key]=v
+  end
   mode = obs.obs_data_get_string(s, "mode")
   auto = obs.obs_data_get_bool(s, "auto")
 end

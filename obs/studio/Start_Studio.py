@@ -24,7 +24,7 @@ def main():
     mode.add_argument('--normal', action='store_const', const='normal', dest='mode',
                       help='Prepare the direct webcam collection without starting Live King.')
     parser.add_argument('--setup-only', action='store_true',
-                        help='Generate the OBS import file and exit.')
+                        help='Generate both OBS imports and exit.')
     parser.add_argument('--from-obs', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--preview', action='store_true', help='Show the extra camera preview.')
     args = parser.parse_args()
@@ -32,12 +32,11 @@ def main():
     files = folder / 'Files'
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(files))
-    from prepare_studio import prepare
+    from prepare_studio import prepare_pair
 
     mode = args.mode or 'browser'
     if args.setup_only:
-        if prepare(folder, mode) is None:
-            parser.error('The OBS template is missing. Extract the entire ZIP.')
+        prepare_pair(folder, mode)
         return 0
 
     from board_server import BoardServer, URL
@@ -50,8 +49,8 @@ def main():
         parser.error(f'Cannot start the board service. Close the previous Studio session and retry. {error}')
 
     with board:
-        if not args.from_obs and prepare(folder, mode) is None:
-            parser.error('The OBS template is missing. Extract the entire ZIP.')
+        if not args.from_obs:
+            prepare_pair(folder, mode)
         lua = files / 'OBS' / 'Lua'
         ready = lua / 'board.ready'
         camera = lua / 'camera.ready'

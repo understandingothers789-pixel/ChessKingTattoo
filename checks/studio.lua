@@ -5,6 +5,9 @@ local path = "C:/Downloads/Chess Studio/Files/OBS/Lua/"
 function script_path() return path end
 obslua = {
   obs_data_get_string=function(s,k) return s[k] end,
+  obs_properties_add_int_slider=function() end,
+  obs_data_get_int=function(s,k) return s[k] or 0 end,
+  obs_data_set_default_int=function(s,k,v) s[k]=v end,
   obs_data_get_bool=function(s,k) return s[k] end,
   timer_add=function(fn) timer=fn end,
   timer_remove=function(fn) assert(timer==fn); timer=nil end,
@@ -52,3 +55,24 @@ timer();timer()
 assert(#commands==3 and commands[3]:match("%-%-native$"))
 script_unload()
 print("Studio startup and reconnect checks passed")
+
+local settings={mode="browser"}
+script_defaults(settings)
+script_update(settings)
+local crop
+obslua.obs_scene_from_source=function(s) return s end
+obslua.obs_scene_find_source=function(scene,source) return source end
+obslua.obs_sceneitem_get_source=function(i) return i end
+obslua.obs_source_get_width=function() return 1920 end
+obslua.obs_source_get_height=function() return 1032 end
+obslua.obs_sceneitem_crop=function() return {} end
+obslua.obs_sceneitem_set_crop=function(_,v) crop=v end
+buttons.lichess_apply()
+assert(crop.left==538 and crop.top==146 and crop.right==614 and crop.bottom==150)
+buttons.chesscom_apply()
+assert(crop.left==366 and crop.top==147 and crop.right==770 and crop.bottom==101)
+settings.chesscom_size=4000
+script_update(settings)
+buttons.chesscom_apply()
+assert(crop.right==770)
+print("Vertical crop checks passed")

@@ -1,10 +1,16 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Quick Start (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-QuickStart.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Puzzle (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Puzzle.zip?download=1)**
 
-**First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King (Browser).json** and select **Chess Studio V604 Quick Start - Live King (Browser)**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
+**New in Studio Puzzle** — Play **1. Qc3!! Qxc3 2. Rxb1#** with the arrow keys, toggle move badges, customize move sounds, or use **Copy PGN** to share the active line. If a draft opens, click **Qc3 puzzle**. Both sound presets are original approximations. You can load your own clips.
 
-**Open OBS to start Live King** — Under **Tools → Scripts → Chess_Studio.lua**, enable **Start Studio automatically with this collection** once. Leave the collection selected. Click **Open capture view** in the editor to share your board with **03E** and **Vertical 09**. Close Filter Controls separately when finished. Windows OBS and Aitum still need a live check.
+**First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King.json** and select **Chess Studio V604 Puzzle - Live King**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
+
+For a direct webcam without the tattoo, use **Import into OBS - Normal.json** and start with `py -3.12 Start_Studio.py --normal`. The two files are alternatives.
+
+**Open OBS to start Live King** — Under **Tools → Scripts → Chess_Studio.lua**, enable **Start Studio automatically with this collection** once. Leave the collection selected. Click **Open capture view** in the editor to share your board with **03E** and **Vertical 09**. These two scenes use system playback, so other desktop sounds can also be recorded. Close Filter Controls separately when finished.
+
+**Vertical 10** uses the Lichess analysis board with the eval bar visible. **Vertical 11** uses Chess.com Play. Select each Brave window once and adjust its vertical crop in **Chess_Studio.lua** if needed. Windows OBS and Aitum still need a live check.
 
 **[Download ChessKingTattoo 6.1.0 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-Windows.zip?download=1)**
 

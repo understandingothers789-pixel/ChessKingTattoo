@@ -1,4 +1,5 @@
 """From the repository root, pass the compiled board HTML as the first argument."""
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -6,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-QuickStart'
+name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-Puzzle'
 previous = Path('downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Vertical.zip')
 output = previous.with_name(name+'.zip')
 studio = Path('obs/studio')
@@ -24,17 +25,23 @@ with zipfile.ZipFile(previous) as old, zipfile.ZipFile(output, 'w', zipfile.ZIP_
     new.write(html, f'{name}/Files/Board.html')
     new.write(studio/'Chess_Studio.lua',f'{name}/Files/OBS/Lua/Chess_Studio.lua')
     templates = Path('obs/v604')
-    for file in [*templates.glob('*.json'), *templates.glob('Lua/*.lua')]:
+    layout = next(templates.glob('*Normal*.json'))
+    new.writestr(f'{name}/Files/OBS/layout.gz', gzip.compress(layout.read_bytes(), mtime=0))
+    for file in templates.glob('Lua/*.lua'):
         new.write(file, f'{name}/Files/OBS/{file.relative_to(templates)}')
 
 with tempfile.TemporaryDirectory(prefix='Studio Extract ') as directory, zipfile.ZipFile(output) as z:
     assert z.testzip() is None
     z.extractall(directory)
     root = Path(directory)/name
-    for mode in ([], ['--native'], ['--normal']):
+    for mode in (['--native'], []):
         subprocess.run([sys.executable,str(root/'Start_Studio.py'),'--setup-only',*mode],check=True)
-    paths = list(root.glob('Import*.json'))
-    assert len(paths) == 3
+        paths = list(root.rglob('Import*.json'))
+        assert len(paths)==2
+        live=json.loads((root/'Import into OBS - Live King.json').read_text(encoding='utf-8'))
+        assert any(s['id']=='chess_potter_native_camera' for s in live['sources'])==bool(mode)
+    assert len(list(root.rglob('*.json')))==3  # Includes filter settings
+
     for path in paths:
         c=json.loads(path.read_text(encoding='utf-8'))
         sources = c['sources'] + c['groups']
@@ -45,6 +52,12 @@ with tempfile.TemporaryDirectory(prefix='Studio Extract ') as directory, zipfile
                 assert lookup[item['source_uuid']]['name']==item['name']
         assert c['current_scene']==c['current_program_scene'] and c['current_scene'].startswith('03E |')
         vertical=next(s for s in sources if s['name'].startswith('09 | Shorts - OBS Chess Board'))
+        for title, crop in [('10 | Shorts - Lichess',538),('11 | Shorts - Chess.com',366)]:
+            site=next(s for s in sources if s['name'].startswith(title))
+            assert site['canvas_uuid']==vertical['canvas_uuid']
+            board=next(i for i in site['settings']['items'] if lookup[i['source_uuid']]['id']=='window_capture')
+            assert board['crop_left']==crop and board['bounds_type']==2
+            assert any(i['name'].startswith('LIVE | FACECAM') for i in site['settings']['items'])
         assert vertical['canvas_uuid']==c['canvases'][0]['info']['uuid']
         assert [s for s in sources if s['settings'].get('canvas_active')] == [vertical]
         item=next(i for i in vertical['settings']['items'] if i['name']=='LIVE | OBS CHESS BOARD')

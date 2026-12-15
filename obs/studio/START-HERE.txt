@@ -1,4 +1,4 @@
-CHESS STUDIO V604 QUICK START + LIVE KING 6.1.0
+CHESS STUDIO V604 PUZZLE + LIVE KING 6.1.0
 
 First setup on Windows
 1. Extract the whole ZIP to a permanent, writable folder. Close any old
@@ -11,9 +11,9 @@ First setup on Windows
    installation and accept local setup if offered. Keep Studio running.
 3. In OBS use Scene Collection > Import. Choose the file next to this guide
 
-   Import into OBS - Live King (Browser).json
+   Import into OBS - Live King.json
 
-   Select Chess Studio V604 Quick Start - Live King (Browser) in the
+   Select Chess Studio V604 Puzzle - Live King in the
    Scene Collection menu. This is a separate collection. Export any old
    customizations first. They do not transfer automatically.
 4. To start Studio whenever this collection loads, go to Tools > Scripts,
@@ -30,6 +30,41 @@ Closing OBS alone does not stop Studio.
 
 Horizontal  03E | OBS CHESS BOARD — CAPTURE VIEW
 Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
+            10 | Shorts - Lichess + Eval Bar + Facecam
+            11 | Shorts - Chess.com Play + Facecam
+
+Board controls
+The starting puzzle is 1. Qc3!! Qxc3 2. Rxb1#. If a saved draft opens,
+save your project first and press Qc3 puzzle. The arrow keys, previous
+and next buttons, and wheel play editor sounds. Use Sound on to mute.
+Customize move sounds offers per-event choices and local MP3/WAV clips.
+The presets are original approximations. Checkmate overrides check,
+which overrides promotion, capture, castle and ordinary move sounds.
+Sound preferences and clips are stored locally in the browser.
+
+IMPORTANT: 03E and 09 use the same system playback source for the sounds.
+They can record other desktop audio too. Silence alerts and make a short
+test recording. Avoid a duplicate Desktop Audio device in OBS.
+
+Choose a move then click !!, !, !?, ?!, ? or ??. Click again to clear.
+Badges off hides the symbols on the board without deleting annotations.
+PGN import suggests !! for a non-capturing move by a queen, rook,
+bishop or knight that is taken on its destination immediately before a mating
+reply in the main line. This is a puzzle cue, not engine analysis.
+Copy PGN copies the active line with its starting position and symbols.
+In the other tab, click Paste FEN or PGN and Load position or game.
+The last tab to start capture controls OBS. Use Save project to keep
+side variations, custom art and effects.
+
+Website layouts
+Select the dedicated Brave window once in the LIVE site source shared
+with 03C (Lichess) or 03A (Chess.com). Show the evaluation gauge to
+the left of the Lichess board in analysis mode. Use a maximized window.
+Start at 1920 x 1032 client pixels. If needed, open Tools > Scripts >
+Chess_Studio.lua, enter the board left, top and size in captured pixels,
+adjust the Lichess eval margin and click Apply for the appropriate site.
+These controls change only the vertical crop. Keep the website window
+open and unminimized. Only the local board supports minimized capture.
 
 Move the horizontal board using OBS CHESS BOARD | MOVE / RESIZE TOGETHER.
 Its inner capture is locked to the border. Use the camera group's handles
@@ -46,10 +81,12 @@ If you move the folder, generate and import the collection again.
 
 Optional switches for Start_Studio.py
 --preview shows an extra camera window.
---native uses an already installed native camera plugin.
+--native builds the Live King import for an installed native plugin
+instead of the default browser camera. Import Live King after switching.
 --normal uses the webcam directly. Choose the device in OBS. Press Enter
 in the Studio console to stop the board server.
---setup-only creates the chosen JSON without starting the services.
+--setup-only creates both JSON files without starting the services.
+Import into OBS - Normal.json is the direct webcam version without ink.
 Import the matching JSON once per mode. Copy an old settings_v6.1.0.json
 to Files/Live King before launch to reuse your tattoo preset.
 
