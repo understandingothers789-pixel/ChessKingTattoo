@@ -1,45 +1,33 @@
-CHESSKINGTATTOO 6.1.0 + OBS V604 GOTHAM DEPTH 50
+CHESS STUDIO V604 + LIVE KING 6.1.0
 
-Extract everything. Keep this folder in place. With Python 3.12 installed,
-type cmd in this folder's File Explorer address bar and press Enter.
+Extract the whole ZIP. Open the folder containing Start_Studio.py.
+In the Explorer address bar, type cmd and press Enter. Run
 
-   py -3.12 prepare_studio.py
+    py -3.12 Start_Studio.py
 
-In OBS Studio, use Scene Collection > Import and choose from Import.
-The updated collection has a new name, so your existing collection stays
-separate. The three Lua scripts are configured with local absolute paths.
+This creates Import into OBS - Live King (Browser).json in the same
+folder and starts the tattoo filter. Keep it running.
 
-LIVE KING FACECAM
-If Chess Potter Native Camera already works in OBS, import the LiveKing
-JSON without _Browser and start the bundled filter with
+First time only, in OBS use Scene Collection > Import and pick that
+new JSON. Then select Chess Studio V604 - Live King (Browser) from
+the Scene Collection menu. It opens on 03E | OBS CHESS BOARD — CAPTURE
+VIEW. If OBS displays a different scene, pick 03E from the Scenes list.
 
-   py -3.12 Start_ChessKingTattoo_v6.1.0.py
+Open OBS Chess Board.html beside Start_Studio.py and click Open capture
+view. If the board is blank, select LIVE | OBS CHESS BOARD — SELECT
+CAPTURE WINDOW in OBS and choose the OBS Chess Board — Capture popup
+in Properties. Keep the editor and the popup open. For later sessions,
+run the same start command and use the collection you already imported.
 
-If the native plugin is blocked or absent, import the Live King browser
-option (the LiveKing filename ending in _Browser.json) and use
+Existing native camera users can run Start_Studio.py with --native and
+import the resulting Live King (Native) JSON. --normal prepares the
+direct webcam collection. --setup-only creates the chosen JSON without
+starting the filter. Keep the Files folder with these launch files.
 
-   py -3.12 Start_ChessKingTattoo_v6.1.0.py --browser-feed
+OBS Studio must be installed separately. The optional image Play the
+Board, Not the Clock.png can be relinked if you use it. If you want to
+carry over a custom tattoo preset, copy settings_v6.1.0.json into
+Files/Live King before starting.
 
-This collection already has the Browser Source in the facecam position.
-Use the matching launch command. Normal is also included for a direct webcam.
-OBS Studio itself must already be installed. The native plugin source is
-included. No signed DLL is bundled. The optional Play the Board, Not the
-Clock.png is not bundled and can be relinked if you use it.
-
-OBS CHESS BOARD SCENE
-1. Open Board/obs-chess-board.html in Brave (or use your existing copy).
-2. Click Open capture view in the editor. Leave both windows open and
-   keep the capture popup unminimized and roughly square.
-3. Select 03E | OBS CHESS BOARD — CAPTURE VIEW in OBS.
-4. If the board is blank, open Properties on LIVE | OBS CHESS BOARD —
-   SELECT CAPTURE WINDOW. Choose OBS Chess Board — Capture, the popup.
-   Choose the popup again if you switch browsers.
-
-This is a separate Window Capture source in a copy of the Lichess play
-layout. Use the board editor to change positions. The scene shows the
-clean board on the left and retains the quote and facecam on the right.
-The other chess scenes keep their existing window selections.
-
-The bundled board is the published OBS Chess Board build from commit
-208a519f40816bc2b0ff2e743221c748a55763da. Its source is available at
+OBS Chess Board source for this bundle
 https://github.com/understandingothers789-pixel/OBS-Chess-Board/tree/208a519f40816bc2b0ff2e743221c748a55763da

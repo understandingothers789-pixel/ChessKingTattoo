@@ -48,13 +48,16 @@ def add_board(collection):
     order.insert(index+1, {'name': SCENE})
 
 
-def prepare(folder):
-    output = folder / 'Import'
+def prepare(folder, mode=None):
+    output = folder if mode else folder / 'Import'
     output.mkdir(exist_ok=True)
-    for template in sorted((folder/'OBS').glob('Chess_V604_*.json')):
+    templates = folder / 'Files' / 'OBS' if mode else folder / 'OBS'
+    for template in sorted(templates.glob('Chess_V604_*.json')):
+        if mode and (('Normal' in template.name) != (mode == 'normal')):
+            continue
         collection = json.loads(template.read_text(encoding='utf-8'))
         for entry in collection['modules']['scripts-tool']:
-            path = folder/'OBS'/'Lua'/Path(entry['path']).name
+            path = templates/'Lua'/Path(entry['path']).name
             if not path.is_file():
                 raise FileNotFoundError(path)
             entry['path'] = path.as_posix()
@@ -76,9 +79,19 @@ def prepare(folder):
                         item['name'] = camera['name']
             variants.append((template.stem+'_Browser.json', browser))
         for filename, data in variants:
+            if mode:
+                if ('_Browser' in filename) != (mode == 'browser'):
+                    continue
+                label = {'browser': 'Live King (Browser)', 'native': 'Live King (Native)',
+                         'normal': 'Normal (Direct Webcam)'}[mode]
+                data.update(name=f'Chess Studio V604 - {label}', current_scene=SCENE,
+                            current_program_scene=SCENE)
+                filename = f'Import into OBS - {label}.json'
             target = output/filename
             target.write_text(json.dumps(data, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
             print(target)
+            if mode:
+                return target
 
 
 if __name__ == '__main__':
