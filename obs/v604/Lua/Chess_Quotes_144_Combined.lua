@@ -14,12 +14,6 @@ local TARGET_TEXT = "T / 03 big headline"
 local TARGET_BYLINE = "QUOTE / speaker attribution"
 local TARGET_FACT = "QUOTE / real-person biography"
 local QUOTE_GROUP = "◇ 03 CORNER  |  DESIGN ELEMENTS / LOCKED"
-local SCENES = {
-  ["03A | CHESS.COM — PLAY / SYMMETRIC"] = true,
-  ["03B | CHESS.COM — PUZZLES / SYMMETRIC"] = true,
-  ["03C | LICHESS — PLAY / SYMMETRIC"] = true,
-  ["03D | LICHESS — PUZZLES / SYMMETRIC"] = true,
-}
 -- Quotes are stored without surrounding quotation marks.
 -- Exactly ONE em dash is inserted before every displayed attribution.
 
@@ -394,7 +388,6 @@ local current_alpha = -1
 local suppress_first_fade = false
 local ready = false
 local warned = false
-local scene_count = -1
 local real_person_appearances = {}
 local quote_gap_px = 7
 local byline_font_size = 40
@@ -409,32 +402,6 @@ local function position_quote(pos)
   local pair = ((start_pair - 1 + math.floor((pos-1)/2)) % #SAYINGS) + 1
   if pos % 2 == 1 then return SAYINGS[pair], pair end
   return NAMED[pair], pair
-end
-
--- Keep the existing shared overlay group visible in its four chess scenes only.
-local function enable_in_scenes()
-  local scenes = obs.obs_frontend_get_scenes()
-  if scenes == nil then return end
-  local found = 0
-  for _, scene_source in ipairs(scenes) do
-    if SCENES[obs.obs_source_get_name(scene_source)] then
-      local scene = obs.obs_scene_from_source(scene_source)
-      if scene ~= nil then
-        local item = obs.obs_scene_find_source(scene, QUOTE_GROUP)
-        if item ~= nil then
-          found = found + 1
-          if not obs.obs_sceneitem_visible(item) then
-            obs.obs_sceneitem_set_visible(item,true)
-          end
-        end
-      end
-    end
-  end
-  obs.source_list_release(scenes)
-  if found ~= scene_count then
-    log("Found shared quote group in "..tostring(found).."/4 chess scenes")
-    scene_count = found
-  end
 end
 
 -- V5.33 already contains this source. Re-create it inside the SAME group only
@@ -613,7 +580,6 @@ end
 
 local function show_current(opacity)
   ensure_fact_source()
-  enable_in_scenes()
   local q,pair=position_quote(position)
   local is_named=(position%2==0)
   local fact,variant="",0
@@ -746,7 +712,6 @@ function frontend_event(ev)
   elseif ev==obs.OBS_FRONTEND_EVENT_STREAMING_STARTED and reroll_streaming then
     random_begin("stream started")
   elseif ev==obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
-    enable_in_scenes()
     show_current(100)
   end
 end
@@ -763,5 +728,6 @@ end
 function script_unload()
   ready=false
   obs.timer_remove(pulse)
+  if obs.obs_frontend_remove_event_callback then obs.obs_frontend_remove_event_callback(frontend_event) end
   log("Unloaded")
 end

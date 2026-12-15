@@ -2,7 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
-from threading import Lock, Thread
+from threading import Condition, Thread
 from urllib.parse import parse_qs, urlsplit
 
 HOST = '127.0.0.1'
@@ -12,12 +12,16 @@ MAX_STATE = 32 * 1024 * 1024
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
     timeout = 5
 
     def log_message(self, *args):
         pass
 
     def reply(self, status, body=b'', kind='application/json', revision=None):
+        if status >= 400:
+            self.close_connection = True
         self.send_response(status)
         self.send_header('Content-Type', kind)
         self.send_header('Cache-Control', 'no-store')
@@ -44,9 +48,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.server.html, 'text/html; charset=utf-8')
         if url.path != '/state':
             return self.reply(404)
+        params = parse_qs(url.query)
+        after = params.get('after')
         with self.server.lock:
+            if params.get('wait') == ['1']:
+                self.server.lock.wait_for(
+                    lambda: self.server.closing or after != [str(self.server.state[0])], timeout=2)
             revision, body = self.server.state
-        if parse_qs(url.query).get('after') == [str(revision)]:
+        if self.server.closing:
+            return self.reply(503)
+        if after == [str(revision)]:
             return self.reply(204)
         self.reply(200, body, revision=revision)
 
@@ -70,6 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         with self.server.lock:
             if revision > self.server.state[0]:
                 self.server.state = revision, body
+                self.server.lock.notify_all()
         self.reply(204)
 
 
@@ -77,7 +89,8 @@ class BoardServer:
     def __init__(self, html, port=PORT):
         self.server = ThreadingHTTPServer((HOST, port), Handler)
         self.server.html = html
-        self.server.lock = Lock()
+        self.server.lock = Condition()
+        self.server.closing = False
         self.server.state = 0., b'null'
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
@@ -86,6 +99,9 @@ class BoardServer:
         return self
 
     def __exit__(self, *args):
+        with self.server.lock:
+            self.server.closing = True
+            self.server.lock.notify_all()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()

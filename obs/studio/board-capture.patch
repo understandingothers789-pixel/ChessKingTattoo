@@ -12,7 +12,7 @@ index 0070404..befc866 100644
  <style>${style}</style>
  </head>
 diff --git a/obs-board/src/App.tsx b/obs-board/src/App.tsx
-index 75295ac..c0b8dcc 100644
+index 75295ac..c03dbb6 100644
 --- a/obs-board/src/App.tsx
 +++ b/obs-board/src/App.tsx
 @@ -266,6 +266,22 @@ const LiveBoard = memo(function LiveBoard({
@@ -49,7 +49,7 @@ index 75295ac..c0b8dcc 100644
 +      const controller = new AbortController();
 +      async function poll() {
 +        try {
-+          const response = await fetch("/state?after=" + encodeURIComponent(revision), {
++          const response = await fetch("/state?wait=1&after=" + encodeURIComponent(revision), {
 +            signal: controller.signal,
 +            cache: "no-store",
 +          });
@@ -68,7 +68,7 @@ index 75295ac..c0b8dcc 100644
 +          setDisplay(null);
 +          setConnection("disconnected");
 +        }
-+        if (!stopped) timer = window.setTimeout(poll, 150);
++        if (!stopped) timer = window.setTimeout(poll, revision ? 0 : 750);
 +      }
 +      void poll();
 +      return () => {
@@ -80,6 +80,15 @@ index 75295ac..c0b8dcc 100644
      const receiver = (event: MessageEvent) => {
        if (event.source !== window.opener || event.data?.session !== session)
          return;
+@@ -345,7 +396,7 @@ function Capture({ session }: { session: string }) {
+               : undefined
+           }
+         />
+-      ) : (
++      ) : studioBoard ? null : (
+         <p role="status" className="capture-message">
+           {connection === "disconnected"
+             ? "Capture disconnected. Reopen it from the board editor."
 @@ -633,7 +684,24 @@ function Editor() {
        window.removeEventListener("message", onCaptureMessage);
      };
@@ -88,7 +97,7 @@ index 75295ac..c0b8dcc 100644
 +  useEffect(() => {
 +    if (!studioBoard || !studioLive || draftState === "loading") return;
 +    void sendStudioBoard(display).catch(() => setStatus("Cannot send to OBS. Check that Studio is running."));
-+  }, [studioLive, display, draftState]);
++  }, [studioLive, display, draftState === "loading"]);
 +  useEffect(() => {
 +    if (!studioBoard || !studioLive) return;
 +    const close = () => { void sendStudioBoard(null).catch(() => {}); };

@@ -404,7 +404,9 @@ local function square_crop()
 end
 local anchors={tl={0,0},tc={50,0},tr={100,0},ml={0,50},mc={50,50},mr={100,50},bl={0,100},bc={50,100},br={100,100}}
 local SCENE="44 | SHORTS - UNIVERSAL BOARD ZOOM / 10 or 30-SECOND TIPS"
-local scene_ids={ ["01 | Shorts - Board + Facecam"]="2fda0e53-caef-5a78-af61-39b1edf4319d",["02 | Shorts - Eval Bar"]="584f06b6-3208-5744-9da0-aacfbd195249",["03 | Shorts - Broadcast + Eval Bar"]="da31f7d8-d9d2-559e-a256-c1f7c05ab326" }
+local title_scene = "04 | Shorts - Custom Title"
+local plain_scene = "05 | Shorts - Facecam + Board (No Title)"
+local scene_ids={ [title_scene]="5e13f1ac-7e16-4120-bee2-e3e7f8555896", [plain_scene]="3b16481d-a0a1-5753-99a0-4f4dbcdd1424", ["01 | Shorts - Board + Facecam"]="2fda0e53-caef-5a78-af61-39b1edf4319d",["02 | Shorts - Eval Bar"]="584f06b6-3208-5744-9da0-aacfbd195249",["03 | Shorts - Broadcast + Eval Bar"]="da31f7d8-d9d2-559e-a256-c1f7c05ab326" }
 local function find_scene(name)
  local src=obs.obs_get_source_by_name(name)
  if not src and scene_ids[name] and obs.obs_get_source_by_uuid then src=obs.obs_get_source_by_uuid(scene_ids[name]) end
@@ -416,16 +418,18 @@ local BANNER30="V5.54 | GOLD KNIGHTS — 30-SECOND CHESS TIPS (embedded)"
 local function set_banner(seconds)
  local count=0
  if obs.obs_scene_from_source and obs.obs_scene_find_source and obs.obs_sceneitem_set_visible then
-  for _,name in ipairs({"01 | Shorts - Board + Facecam", "02 | Shorts - Eval Bar", "03 | Shorts - Broadcast + Eval Bar",SCENE,SCENE.." [VERTICAL]","44 | SHORTS - UNIVERSAL BOARD ZOOM / 5, 10 or 30-SECOND TIPS [VERTICAL]","41 | SHORTS — EVAL BAR / 5, 10 or 30-SECOND TIPS [VERTICAL]","43 | SHORTS — BROADCAST + EVAL BAR / 5, 10 or 30-SECOND TIPS [VERTICAL]"}) do
+  for _,name in ipairs({title_scene, "01 | Shorts - Board + Facecam", "02 | Shorts - Eval Bar", "03 | Shorts - Broadcast + Eval Bar",SCENE,SCENE.." [VERTICAL]","44 | SHORTS - UNIVERSAL BOARD ZOOM / 5, 10 or 30-SECOND TIPS [VERTICAL]","41 | SHORTS — EVAL BAR / 5, 10 or 30-SECOND TIPS [VERTICAL]","43 | SHORTS — BROADCAST + EVAL BAR / 5, 10 or 30-SECOND TIPS [VERTICAL]"}) do
    local src=find_scene(name)
    if src then
     local scene=obs.obs_scene_from_source(src)
     if scene then
      local five=obs.obs_scene_find_source(scene,BANNER5)
+     local custom=obs.obs_scene_find_source(scene,"V5.38 | GOLD KNIGHTS — CUSTOM BANNER (embedded)")
      local ten=obs.obs_scene_find_source(scene,BANNER10)
      local thirty=obs.obs_scene_find_source(scene,BANNER30)
      -- Never hide the sole title if a scene is older or manually renamed.
-     if ten and thirty and (seconds~=5 or five) then
+     if ten and thirty and (seconds~=5 or five or custom) then
+      if custom then obs.obs_sceneitem_set_visible(custom,seconds==5 and not five) end
       if five then obs.obs_sceneitem_set_visible(five,seconds==5) end
       obs.obs_sceneitem_set_visible(ten,seconds==10)
       obs.obs_sceneitem_set_visible(thirty,seconds==30)
@@ -436,7 +440,7 @@ local function set_banner(seconds)
    end
   end
  end
- status_message=count>0 and (tostring(seconds).."-second title selected in "..count.." scene(s).") or "Title pair not found. Use V5.67 Shorts - Board + Facecam or toggle sources manually."
+ status_message=count>0 and ((seconds==5 and "Custom" or tostring(seconds).."-second").." title selected in "..count.." scene(s).") or "Title pair not found. Use 04 | Shorts - Custom Title or toggle sources manually."
  obs.script_log(count>0 and obs.LOG_INFO or obs.LOG_WARNING,status_message)
 end
 -- Only hide the duplicate per-site controls for inactive websites. The same controls
@@ -514,17 +518,21 @@ local function base64(data)
  end
  return table.concat(out)
 end
-local function overlay_scene()
- local sc=find_scene("01 | Shorts - Board + Facecam")
+local overlay_names={title_scene,plain_scene,"01 | Shorts - Board + Facecam"}
+local function overlay_scene(name)
+ local sc=find_scene(name)
  if not sc or not obs.obs_scene_from_source or not obs.obs_scene_find_source then if sc then obs.obs_source_release(sc) end;return nil end
  local scene=obs.obs_scene_from_source(sc)
  if not scene then obs.obs_source_release(sc);return nil end
  return sc,obs.obs_scene_find_source(scene,HIGHLIGHT),obs.obs_scene_find_source(scene,SOURCE)
 end
 local function hide_highlights()
- local sc,item=overlay_scene()
- if item then obs.obs_sceneitem_set_visible(item,false) end
- if sc then obs.obs_source_release(sc) end
+ if hl_cache.visible==false then return end
+ for _,name in ipairs(overlay_names) do
+  local sc,item=overlay_scene(name)
+  if item and obs.obs_sceneitem_visible(item) then obs.obs_sceneitem_set_visible(item,false) end
+  if sc then obs.obs_source_release(sc) end
+ end
  hl_cache.visible=false
 end
 local function set_highlight_visibility(item,visible)
@@ -534,7 +542,10 @@ local function set_highlight_visibility(item,visible)
  elseif hl_cache.visible~=visible then obs.obs_sceneitem_set_visible(item,visible) end
  hl_cache.visible=visible
 end
-local function sync_highlight_transform(item,board)
+local function sync_highlight_transform(item,board,name)
+ hl_cache.transforms=hl_cache.transforms or {}
+ local cache=hl_cache.transforms[name] or {}
+ hl_cache.transforms[name]=cache
  -- Same pixel dimensions + crop = same scene transform. Also follow manual
  -- board resizing/moving. Old bindings fall back to the identical JSON transform.
  if not (obs.obs_transform_info and obs.obs_sceneitem_get_info and obs.obs_sceneitem_set_info) then return end
@@ -544,21 +555,30 @@ local function sync_highlight_transform(item,board)
  getinfo(board,info)
  local _,cropbounds=pcall(function()return info.crop_to_bounds end)
  local sig=table.concat({info.pos.x,info.pos.y,info.rot,info.scale.x,info.scale.y,info.alignment,info.bounds_type,info.bounds_alignment,info.bounds.x,info.bounds.y,tostring(cropbounds)},"|")
- if sig~=hl_cache.transform then setinfo(item,info);hl_cache.transform=sig end
+ if sig~=cache.transform then setinfo(item,info);cache.transform=sig end
  if obs.obs_sceneitem_crop and obs.obs_sceneitem_get_crop and obs.obs_sceneitem_set_crop then
   local c=obs.obs_sceneitem_crop();obs.obs_sceneitem_get_crop(board,c)
   local cs=table.concat({c.left,c.top,c.right,c.bottom},"|")
-  if cs~=hl_cache.itemcrop then obs.obs_sceneitem_set_crop(item,c);hl_cache.itemcrop=cs end
+  if cs~=cache.itemcrop then obs.obs_sceneitem_set_crop(item,c);cache.itemcrop=cs end
  end
 end
+local sync_overlay
 local function sync_highlights(w,h,pixels,filter_enabled,verify)
  local rects,n=highlight_rects()
  if not hl.enabled or n==0 or raw_preview or not filter_enabled or not w or not h or not pixels then
   if hl_cache.visible~=false then hide_highlights() end
   return
  end
- local sc,item,board=overlay_scene()
- if not sc then hl_cache={};return end
+ for _,name in ipairs(overlay_names) do
+  local sc,item,board=overlay_scene(name)
+  if sc then
+   sync_overlay(sc,item,board,name,w,h,pixels,verify,rects)
+  end
+ end
+ -- Either scene may be hidden. Clear both on the next disable.
+ hl_cache.visible=true
+end
+sync_overlay=function(sc,item,board,name,w,h,pixels,verify,rects)
  if not item or not board then if item then set_highlight_visibility(item,false) end;obs.obs_source_release(sc);hl_cache={};return end
  if obs.obs_sceneitem_visible and not obs.obs_sceneitem_visible(board) then set_highlight_visibility(item,false);obs.obs_source_release(sc);return end
  local src=obs.obs_sceneitem_get_source and obs.obs_sceneitem_get_source(item)
@@ -575,7 +595,7 @@ local function sync_highlights(w,h,pixels,filter_enabled,verify)
   -- nested SVG maps the exact calibrated rectangle into the raw capture.
   local html=string.format([[<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%%;height:100%%;overflow:hidden;background:transparent}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="100%%" height="100%%" viewBox="0 0 %d %d" preserveAspectRatio="none"><svg x="%.5f" y="%.5f" width="%.5f" height="%.5f" viewBox="0 0 8 8" preserveAspectRatio="none">%s</svg></svg></body></html>]],w,h,l,t,r-l,b-t,rects)
   local d=obs.obs_data_create();obs.obs_data_set_string(d,"url","data:text/html;base64,"..base64(html));obs.obs_data_set_int(d,"width",w);obs.obs_data_set_int(d,"height",h);obs.obs_source_update(src,d);obs.obs_data_release(d)
-  hl_cache.content=sig;hl_cache.pixels=nil;hl_cache.transform=nil;hl_cache.itemcrop=nil
+  hl_cache.content=sig;hl_cache.pixels=nil;hl_cache.transforms=nil
  end
  if verify and obs.obs_source_get_settings then
   local d=obs.obs_source_get_settings(f)
@@ -590,7 +610,7 @@ local function sync_highlights(w,h,pixels,filter_enabled,verify)
   obs.obs_source_update(f,d);obs.obs_data_release(d);hl_cache.pixels=copy(pixels)
  end
  if obs.obs_source_enabled and not obs.obs_source_enabled(f) and obs.obs_source_set_enabled then obs.obs_source_set_enabled(f,true) end
- sync_highlight_transform(item,board);set_highlight_visibility(item,true)
+ sync_highlight_transform(item,board,name);set_highlight_visibility(item,true)
  obs.obs_source_release(f);obs.obs_source_release(sc)
 end
 local function highlight_changed()
@@ -637,7 +657,7 @@ function script_properties()
  obs.obs_properties_add_button(p,"reset_crop","Reset crop only (keep saved views)",function(props) reset_crop();return refresh(props) end)
  obs.obs_properties_add_button(p,"prepare_take","Prepare next take (recall A + saved window)",function(props) local requested=false;if (saved_windows[active] or "")~="" then requested=apply_saved_window() end;recall("a");status_message=requested and "Opening shot A recalled; window requested. Check preview before recording." or "Opening shot A recalled; select or verify capture window before recording.";return refresh(props) end)
  obs.obs_properties_add_button(p,"apply_window","Use saved browser window",function(props) apply_saved_window();return refresh(props) end)
- obs.obs_properties_add_button(p,"banner5","Title: 5 seconds",function(props) set_banner(5);return refresh(props) end)
+ obs.obs_properties_add_button(p,"banner5","Title: Custom (legacy 5s)",function(props) set_banner(5);return refresh(props) end)
  obs.obs_properties_add_button(p,"banner10","Title: 10 seconds",function(props) set_banner(10);return refresh(props) end)
  obs.obs_properties_add_button(p,"banner30","Title: 30 seconds",function(props) set_banner(30);return refresh(props) end)
  obs.obs_properties_add_button(p,"full","FULL BOARD / Reveal (1x)",preset(1))
@@ -792,7 +812,7 @@ function script_load(s)
  bind(s,"recall_a","Recall view A",function() recall("a") end)
  bind(s,"recall_b","Recall view B",function() recall("b") end)
  bind(s,"undo","Undo / swap last view",undo_view)
- bind(s,"banner5","Use 5-second title",function() set_banner(5) end)
+ bind(s,"banner5","Use custom title (legacy 5s)",function() set_banner(5) end)
  bind(s,"banner10","Use 10-second title",function() set_banner(10) end)
  bind(s,"banner30","Use 30-second title",function() set_banner(30) end)
  for _,site in ipairs(sites) do local id=site;bind(s,"site_"..id,"Select "..labels[id],function() recording_mode();select_site(id) end) end

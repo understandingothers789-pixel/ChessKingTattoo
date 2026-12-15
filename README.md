@@ -1,8 +1,10 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Bundle (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Vertical.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Quick Start (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-QuickStart.zip?download=1)**
 
-Includes Live King, Normal, a preconfigured browser facecam option, all three Lua scripts, and dedicated horizontal and vertical OBS Chess Board scenes. [Studio bundle setup](obs/studio/START-HERE.txt)
+**First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King (Browser).json** and select **Chess Studio V604 Quick Start - Live King (Browser)**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
+
+**Open OBS to start Live King** — Under **Tools → Scripts → Chess_Studio.lua**, enable **Start Studio automatically with this collection** once. Leave the collection selected. Click **Open capture view** in the editor to share your board with **03E** and **Vertical 09**. Close Filter Controls separately when finished. Windows OBS and Aitum still need a live check.
 
 **[Download ChessKingTattoo 6.1.0 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-Windows.zip?download=1)**
 

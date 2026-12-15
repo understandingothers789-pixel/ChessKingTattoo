@@ -1,40 +1,59 @@
-CHESS STUDIO V604 + LIVE KING 6.1.0
+CHESS STUDIO V604 QUICK START + LIVE KING 6.1.0
 
-Extract the whole ZIP. Open the folder containing Start_Studio.py.
-In the Explorer address bar, type cmd and press Enter. Run
+First setup on Windows
+1. Extract the whole ZIP to a permanent, writable folder. Close any old
+   Studio or Live King session. Use Python 3.12 x64, OBS and Aitum Vertical.
+2. Type cmd in the Explorer address bar and press Enter. Run
 
-    py -3.12 Start_Studio.py
+   py -3.12 Start_Studio.py
 
-This creates Import into OBS - Live King (Browser).json in the same
-folder and starts the tattoo filter. Keep it running.
+   For a dedicated environment, decline reuse of the old Chess Potter
+   installation and accept local setup if offered. Keep Studio running.
+3. In OBS use Scene Collection > Import. Choose the file next to this guide
 
-First time only, in OBS use Scene Collection > Import and pick that
-new JSON. Then select Chess Studio V604 + Vertical - Live King (Browser) from
-the Scene Collection menu. It opens on 03E | OBS CHESS BOARD — CAPTURE
-VIEW. If OBS displays a different scene, pick 03E from the Scenes list.
+   Import into OBS - Live King (Browser).json
 
-In the board editor that Studio opens, click Open capture view.
-OBS receives the board directly without a capture popup. You can
-minimize the editor. Click Stop capture or close the editor tab to clear
-the board. Keep Studio running. To reopen the editor, open OBS Chess
-Board.html in this folder.
+   Select Chess Studio V604 Quick Start - Live King (Browser) in the
+   Scene Collection menu. This is a separate collection. Export any old
+   customizations first. They do not transfer automatically.
+4. To start Studio whenever this collection loads, go to Tools > Scripts,
+   select Chess_Studio.lua and check Start Studio automatically with this
+   collection (Windows). This starts the camera and editor on future loads.
+   Keep this collection selected when quitting OBS.
 
-Horizontal scene: 03E | OBS CHESS BOARD — CAPTURE VIEW
-Vertical scene: 09 | Shorts - OBS Chess Board + Facecam
-Find the Shorts scene in Aitum's Vertical Scenes dock. It uses the same
-board feed and places the facecam above the board.
+Daily use
+Open OBS. In the editor click Open capture view when ready to share the
+board. Minimize the editor freely. Stop capture or close the tab to clear
+the board. OBS Chess Board.html reopens the editor while Studio is running.
+Close Filter Controls separately to stop the camera and board server.
+Closing OBS alone does not stop Studio.
 
-Existing native camera users can run Start_Studio.py with --native and
-import the resulting Live King (Native) JSON. --normal prepares the
-direct webcam collection. --setup-only creates the chosen JSON without
-starting the filter. Keep the Files folder with these launch files.
+Horizontal  03E | OBS CHESS BOARD — CAPTURE VIEW
+Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
 
-OBS Studio and Aitum Vertical must already be installed. The old missing
-image is replaced by a bundled chessboard placeholder. If you want to
-carry over a custom tattoo preset, copy settings_v6.1.0.json into
-Files/Live King before starting.
+Move the horizontal board using OBS CHESS BOARD | MOVE / RESIZE TOGETHER.
+Its inner capture is locked to the border. Use the camera group's handles
+for the facecam. Use the editor for board markings. The Board Zoom script
+controls the older universal board in Shorts 04 and 05. For Puzzle Rush
+select the board window and use Use board window for info strip in Scripts.
+Check your mic and desktop audio devices before recording.
 
-OBS Chess Board source for this bundle
+If blank, try Tools > Scripts > Chess_Studio.lua > Start Studio now,
+then Reconnect board and browser camera. If automatic launch is blocked,
+run the setup command manually. Keep the same folder. Avoid special
+characters like & or % in the path. Only one Studio session can run.
+If you move the folder, generate and import the collection again.
+
+Optional switches for Start_Studio.py
+--preview shows an extra camera window.
+--native uses an already installed native camera plugin.
+--normal uses the webcam directly. Choose the device in OBS. Press Enter
+in the Studio console to stop the board server.
+--setup-only creates the chosen JSON without starting the services.
+Import the matching JSON once per mode. Copy an old settings_v6.1.0.json
+to Files/Live King before launch to reuse your tattoo preset.
+
+Board source (GPL) and build
 https://github.com/understandingothers789-pixel/OBS-Chess-Board/tree/208a519f40816bc2b0ff2e743221c748a55763da
-
-Studio integration changes are in Files/board-capture.patch.
+Apply Files/board-capture.patch to that checkout with git apply.
+Run npm ci and npm run build. Use obs-board/obs-chess-board.html as Files/Board.html.

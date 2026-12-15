@@ -1,9 +1,19 @@
 """Prepare the selected OBS collection and start its matching camera feed."""
 import argparse
 from pathlib import Path
+import socket
 import subprocess
+from uuid import uuid4
 import sys
 import webbrowser
+
+
+def camera_ready():
+    try:
+        with socket.create_connection(('127.0.0.1', 8765), timeout=.2):
+            return True
+    except OSError:
+        return False
 
 
 def main():
@@ -15,6 +25,8 @@ def main():
                       help='Prepare the direct webcam collection without starting Live King.')
     parser.add_argument('--setup-only', action='store_true',
                         help='Generate the OBS import file and exit.')
+    parser.add_argument('--from-obs', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--preview', action='store_true', help='Show the extra camera preview.')
     args = parser.parse_args()
     folder = Path(__file__).resolve().parent
     files = folder / 'Files'
@@ -23,30 +35,56 @@ def main():
     from prepare_studio import prepare
 
     mode = args.mode or 'browser'
-    target = prepare(folder, mode)
-    if target is None:
-        parser.error('The OBS template is missing. Extract the entire ZIP.')
     if args.setup_only:
+        if prepare(folder, mode) is None:
+            parser.error('The OBS template is missing. Extract the entire ZIP.')
         return 0
 
     from board_server import BoardServer, URL
-
-    app = files / 'Live King'
-    command = [sys.executable, str(app / 'Start_ChessKingTattoo_v6.1.0.py')]
-    if mode == 'browser':
-        command.append('--browser-feed')
     try:
         board = BoardServer((files/'Board.html').read_bytes())
     except OSError as error:
-        parser.error(f'Cannot start the board service. Close the previous Studio session and retry. {error}')
-    with board:
-        webbrowser.open(URL)
-        if mode == 'normal':
-            input('Board service is running. Press Enter here to stop it. ')
+        import errno
+        if args.from_obs and (error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048):
             return 0
-        return subprocess.run(command, cwd=app).returncode
+        parser.error(f'Cannot start the board service. Close the previous Studio session and retry. {error}')
 
-
+    with board:
+        if not args.from_obs and prepare(folder, mode) is None:
+            parser.error('The OBS template is missing. Extract the entire ZIP.')
+        lua = files / 'OBS' / 'Lua'
+        ready = lua / 'board.ready'
+        camera = lua / 'camera.ready'
+        session = uuid4().hex
+        camera.unlink(missing_ok=True)
+        ready.write_text(session, encoding='ascii')
+        try:
+            webbrowser.open(URL)
+            if mode == 'normal':
+                input('Board service is running. Press Enter here to stop it. ')
+                return 0
+            app = files / 'Live King'
+            command = [sys.executable, str(app / 'Start_ChessKingTattoo_v6.1.0.py')]
+            if not args.preview:
+                command.append('--no-preview')
+            if mode == 'browser':
+                if camera_ready():
+                    parser.error('Camera port 8765 is busy. Close the other filter before starting Studio.')
+                command.append('--browser-feed')
+            with subprocess.Popen(command, cwd=app) as process:
+                if mode == 'browser':
+                    while process.poll() is None:
+                        if camera_ready():
+                            camera.write_text(session, encoding='ascii')
+                            break
+                        try:
+                            process.wait(timeout=.4)
+                        except subprocess.TimeoutExpired:
+                            pass
+                return process.wait()
+        finally:
+            ready.unlink(missing_ok=True)
+            camera.unlink(missing_ok=True)
 
 if __name__ == '__main__':
     raise SystemExit(main())
