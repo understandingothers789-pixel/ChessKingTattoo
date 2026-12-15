@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-StartupFix'
+name = 'ChessKingTattoo-6.1.0-OBS-V604-Studio-Promotion'
 previous = Path('downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Vertical.zip')
 output = previous.with_name(name+'.zip')
 studio = Path('obs/studio')

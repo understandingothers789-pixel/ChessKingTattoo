@@ -36,12 +36,20 @@ Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
             11 | Shorts - Chess.com Play + Facecam
 
 Board controls
-The starting puzzle is the two-rook mate. Last move toggles the yellow
+The starting puzzle is 1. Qb1!! axb1=Q 2. Ra8#. Last move toggles the yellow
 origin and destination squares. If a saved draft opens,
-save your project first and press Rook puzzle. Qc3 puzzle loads the older challenge. The arrow keys, previous
+save your project first and press Promotion puzzle. Qc3 puzzle loads the older challenge. The arrow keys, previous
 and next buttons, and wheel play editor sounds. Use Sound on to mute.
 Customize move sounds offers per-event choices and local MP3/WAV clips.
-The presets are original approximations. Checkmate overrides check,
+Lichess uses its standard Move and Capture MP3s from GitHub, reusing
+those sounds for checks and promotions. Chess.com tries its default MP3s
+online. The exact CCC set is unverified. Soft taps play if unavailable.
+Select Soft wood (offline) to avoid external audio requests.
+For local files create Sounds/Chess.com next to Start_Studio.py and put
+move-self.mp3, capture.mp3, move-check.mp3, game-end.mp3, castle.mp3
+and promote.mp3 there. For Lichess use Sounds/Lichess with Move.mp3
+and Capture.mp3. Restart Studio. Each clip must be under 350 KB.
+Checkmate overrides check,
 which overrides promotion, capture, castle and ordinary move sounds.
 Sound preferences and clips are stored locally in the browser.
 

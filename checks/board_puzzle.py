@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, str(Path('obs/studio').resolve()))
 from board_server import BoardServer, URL
 
-with zipfile.ZipFile(next(Path('downloads').glob('*Studio-StartupFix.zip'))) as bundle:
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Promotion.zip'))) as bundle:
     html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/OBS Chess Board.html')))
 with BoardServer(html), sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
@@ -21,6 +21,7 @@ with BoardServer(html), sync_playwright() as pw:
       OscillatorNode.prototype.start=function(...args) {
         window.sounds.push(this.frequency.value); return start.apply(this,args);
       };''')
+    editor.route("https://**",lambda route:route.abort())
     editor.goto(URL)
     def click(label):
         editor.get_by_role('button',name=label,exact=True).click()
@@ -35,8 +36,8 @@ with BoardServer(html), sync_playwright() as pw:
     marks=reader.locator('.last-from,.last-to')
     expect(marks).to_have_count(0)
     step()
-    expect(reader.locator('.tile.last-from:nth-child(26)')).to_have_count(1)
-    expect(reader.locator('.tile.last-to:nth-child(10)')).to_have_count(1)
+    expect(reader.locator('.tile.last-from:nth-child(23)')).to_have_count(1)
+    expect(reader.locator('.tile.last-to:nth-child(58)')).to_have_count(1)
     click('Last move on')
     expect(marks).to_have_count(0)
     click('Last move off')
@@ -58,20 +59,20 @@ with BoardServer(html), sync_playwright() as pw:
     expect(badge).to_have_attribute('data-badge','!!')
     assert step()==9
     expect(badge).to_have_count(0)
-    assert step()==16
-    assert step()==16
-    assert step('ArrowLeft')==23
+    assert step()==15
+    assert step()==15
+    assert step('ArrowLeft')==21
     click('Sound on')
-    assert step('ArrowLeft')==23
+    assert step('ArrowLeft')==21
     click('Sound off')
-    editor.get_by_label('Sound preset').select_option('Lichess style')
+    editor.get_by_label('Sound preset').select_option('Chess.com')
     editor.locator('summary').filter(has_text='Customize move sounds').click()
     editor.get_by_label('Capture sound',exact=True).select_option('Silent')
     click('Copy PGN')
     pgn=editor.evaluate('navigator.clipboard.readText()')
     print(pgn)
     assert '1. Qc3!! Qxc3 2. Rxb1#' in pgn
-    assert step()==26
+    assert step()==24
     with io.BytesIO() as sample:
         with wave.open(sample,'wb') as wav:
             wav.setparams((1,2,8000,0,'NONE','not compressed'))

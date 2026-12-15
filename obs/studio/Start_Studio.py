@@ -1,11 +1,32 @@
 """Prepare the selected OBS collection and start its matching camera feed."""
 import argparse
+import base64
+import json
 from pathlib import Path
 import socket
 import subprocess
 from uuid import uuid4
 import sys
 import webbrowser
+
+
+def board_html(folder):
+    """Prefer user-supplied files. Never include these in public builds."""
+    html = (folder/'OBS Chess Board.html').read_bytes()
+    clips = {}
+    for name in ('Move','Capture','move-self','capture','move-check','game-end','castle','promote'):
+        path = folder/'Sounds'/(name+'.mp3')
+        # Separate case-insensitive Capture.mp3 names by site if both exist.
+        site = 'Lichess' if name[0].isupper() else 'Chess.com'
+        specific = path.parent/site/path.name
+        if specific.is_file():
+            path = specific
+        if path.is_file() and 0 < path.stat().st_size <= 350000:
+            clips[site+name] = 'data:audio/mpeg;base64,' + base64.b64encode(path.read_bytes()).decode()
+    if clips:
+        script = b'<script>window.studioSounds='+json.dumps(clips).encode()+b'</script>'
+        html = html.replace(b'</head>', script+b'</head>', 1)
+    return html
 
 
 def camera_ready():
@@ -41,7 +62,7 @@ def main():
 
     from board_server import BoardServer, URL
     try:
-        board = BoardServer((folder/'OBS Chess Board.html').read_bytes())
+        board = BoardServer(board_html(folder))
     except OSError as error:
         import errno
         if args.from_obs and (error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048):
