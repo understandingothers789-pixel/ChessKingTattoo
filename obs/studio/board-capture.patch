@@ -12,7 +12,7 @@ index 0070404..4ea06ba 100644
  <style>${style}</style>
  </head>
 diff --git a/obs-board/src/App.tsx b/obs-board/src/App.tsx
-index 75295ac..3d4bcca 100644
+index 75295ac..b334dcc 100644
 --- a/obs-board/src/App.tsx
 +++ b/obs-board/src/App.tsx
 @@ -1,3 +1,4 @@
@@ -20,10 +20,21 @@ index 75295ac..3d4bcca 100644
  import React, {
    memo,
    useCallback,
-@@ -155,6 +156,30 @@ function timedPuzzle() {
+@@ -155,6 +156,41 @@ function timedPuzzle() {
    return p;
  }
 
++function quietRookPuzzle() {
++  return newFromPgn(`[Event "White to move · Mate in two"]
++[SetUp "1"]
++[FEN "kr6/pp6/8/8/8/8/1R4Q1/6K1 w - - 0 1"]
++
++1. Rb6!! axb6 (1... a5 2. Ra6#) (1... a6 2. Rxa6#)
++(1... Rc8 2. Qxb7#) (1... Rd8 2. Qxb7#) (1... Re8 2. Qxb7#)
++(1... Rf8 2. Qxb7#) (1... Rg8 2. Qxg8#) (1... Rh8 2. Qxb7#)
++2. Qa2# 1-0`);
++}
++
 +function sacrificePuzzle() {
 +  return newFromPgn(`[Event "White to move · Mate in two"]
 +[SetUp "1"]
@@ -51,7 +62,7 @@ index 75295ac..3d4bcca 100644
  function example() {
    const p = knightFork();
    const first = p.nodes[1];
-@@ -266,6 +291,25 @@ const LiveBoard = memo(function LiveBoard({
+@@ -266,6 +302,25 @@ const LiveBoard = memo(function LiveBoard({
    );
  });
 
@@ -77,7 +88,7 @@ index 75295ac..3d4bcca 100644
  function Capture({ session }: { session: string }) {
    const [display, setDisplay] = useState<Display | null>(null);
    const [connection, setConnection] = useState<
-@@ -284,6 +328,41 @@ function Capture({ session }: { session: string }) {
+@@ -284,6 +339,41 @@ function Capture({ session }: { session: string }) {
      let missed = 0;
      document.title = "OBS Chess Board — Capture";
      document.body.classList.add("capture");
@@ -119,7 +130,7 @@ index 75295ac..3d4bcca 100644
      const receiver = (event: MessageEvent) => {
        if (event.source !== window.opener || event.data?.session !== session)
          return;
-@@ -345,7 +424,7 @@ function Capture({ session }: { session: string }) {
+@@ -345,7 +435,7 @@ function Capture({ session }: { session: string }) {
                : undefined
            }
          />
@@ -128,16 +139,16 @@ index 75295ac..3d4bcca 100644
          <p role="status" className="capture-message">
            {connection === "disconnected"
              ? "Capture disconnected. Reopen it from the board editor."
-@@ -416,7 +495,7 @@ function useStableAction<Args extends unknown[], Result>(
+@@ -416,7 +506,7 @@ function useStableAction<Args extends unknown[], Result>(
  }
 
  function Editor() {
 -  const [project, setProject] = useState(example);
-+  const [project, setProject] = useState(sacrificePuzzle);
++  const [project, setProject] = useState(quietRookPuzzle);
    const projectRef = useRef(project);
    const [past, setPast] = useState<Project[]>([]);
    const [future, setFuture] = useState<Project[]>([]);
-@@ -432,6 +511,11 @@ function Editor() {
+@@ -432,6 +522,11 @@ function Editor() {
        (draft) => {
          if (!active) return;
          restoring.current = false;
@@ -149,7 +160,7 @@ index 75295ac..3d4bcca 100644
          if (draft && projectRef.current === initial) {
            projectRef.current = draft.project;
            setProject(draft.project);
-@@ -633,7 +717,33 @@ function Editor() {
+@@ -633,7 +728,33 @@ function Editor() {
        window.removeEventListener("message", onCaptureMessage);
      };
    }, []);
@@ -183,7 +194,7 @@ index 75295ac..3d4bcca 100644
      const current = capture.current;
      if (current?.ready && !current.window.closed) {
        current.window.focus();
-@@ -842,6 +952,7 @@ function Editor() {
+@@ -842,6 +963,7 @@ function Editor() {
        currentLine[
          Math.max(0, Math.min(currentLine.length - 1, position + direction))
        ];
@@ -191,7 +202,7 @@ index 75295ac..3d4bcca 100644
      if (next.id !== shown || transport) select(next.id);
    }
    function play(
-@@ -942,6 +1053,7 @@ function Editor() {
+@@ -942,6 +1064,7 @@ function Editor() {
      const old = node.id;
      edit((draft) => {
        const result = appendMove(draft, old, input);
@@ -199,7 +210,7 @@ index 75295ac..3d4bcca 100644
        const existingPath = pathTo(draft).some((item) => item.id === result.id);
        if (!existingPath) draft.line = continuation(draft, result.id);
        draft.selected = result.id;
-@@ -1338,7 +1450,8 @@ function Editor() {
+@@ -1338,7 +1461,8 @@ function Editor() {
            </span>
            <div>
              <h1>OBS Chess Board</h1>
@@ -209,7 +220,7 @@ index 75295ac..3d4bcca 100644
            </div>
          </div>
          <div className="button-row">
-@@ -1368,7 +1481,7 @@ function Editor() {
+@@ -1368,7 +1492,7 @@ function Editor() {
              Save project
            </button>
            <button className="primary" onClick={openCapture}>
@@ -218,7 +229,7 @@ index 75295ac..3d4bcca 100644
                ? "Focus capture view"
                : reconnecting
                  ? "Reconnect capture"
-@@ -1565,7 +1678,7 @@ function Editor() {
+@@ -1565,7 +1689,7 @@ function Editor() {
                    reset(example(), "Loaded the knight fork example.", true)
                  }
                >
@@ -227,7 +238,7 @@ index 75295ac..3d4bcca 100644
                </button>
                <button
                  className="shorts-open"
-@@ -1651,6 +1764,16 @@ function Editor() {
+@@ -1651,6 +1775,16 @@ function Editor() {
                  Redo
                </button>
                <button onClick={() => void copyFen()}>Copy FEN</button>
@@ -244,10 +255,11 @@ index 75295ac..3d4bcca 100644
                <button
                  disabled={line.length < 2}
                  onClick={() =>
-@@ -1663,6 +1786,22 @@ function Editor() {
+@@ -1663,6 +1797,23 @@ function Editor() {
                >
                  Export PGN
                </button>
++              <button onClick={() => reset(quietRookPuzzle(), "Loaded the rook sacrifice.", true)}>Rook sacrifice</button>
 +              <button onClick={() => reset(sacrificePuzzle(), "Loaded the promotion puzzle.", true)}>Promotion puzzle</button>
 +              <button onClick={() => reset(ladderPuzzle(), "Loaded the two-rook puzzle.", true)}>Rook puzzle</button>
 +              <button onClick={() => reset(queenPuzzle(), "Loaded the Qc3 puzzle.", true)}>Qc3 puzzle</button>
@@ -267,7 +279,7 @@ index 75295ac..3d4bcca 100644
              </div>
            </section>
            <div className="tab-row" role="group" aria-label="Editor panel">
-@@ -1838,7 +1977,7 @@ function Editor() {
+@@ -1838,7 +1989,7 @@ function Editor() {
        </main>
        {dialog === "copy-fen" && (
          <Dialog
@@ -276,7 +288,7 @@ index 75295ac..3d4bcca 100644
            close={() => setDialog(null)}
            onOpen={(dialog) => {
              const field = dialog.querySelector("textarea");
-@@ -1848,7 +1987,7 @@ function Editor() {
+@@ -1848,7 +1999,7 @@ function Editor() {
          >
            <p>Copy the selected text with Ctrl+C or ⌘C.</p>
            <label>

@@ -1,8 +1,8 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Promotion (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Promotion.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Rb6 (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Rb6.zip?download=1)**
 
-**Studio Promotion** opens on **1. Qb1!! axb1=Q 2. Ra8#** with all three underpromotions available. If a draft opens, click **Promotion puzzle**. Lichess uses online standard move and capture samples. Chess.com tries its default MP3 paths. Both fall back to soft taps if unavailable. Choose **Soft wood (offline)** for local playback only.
+**Studio Rb6** opens on **1. Rb6!! axb6 2. Qa2#** with all nine Black replies available. If a draft opens, click **Rook sacrifice**. Lichess uses online standard move and capture samples. Chess.com tries its default MP3 paths. Both fall back to soft taps if unavailable. Choose **Soft wood (offline)** for local playback only.
 
 **Already using Studio Startup Fix?** Close Studio, replace just `Start_Studio.py` and `OBS Chess Board.html` in your existing bundle with the new copies, then restart. No OBS reimport is needed.
 

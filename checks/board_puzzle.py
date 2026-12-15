@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, str(Path('obs/studio').resolve()))
 from board_server import BoardServer, URL
 
-with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Promotion.zip'))) as bundle:
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Rb6.zip'))) as bundle:
     html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/OBS Chess Board.html')))
 with BoardServer(html), sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
@@ -36,8 +36,18 @@ with BoardServer(html), sync_playwright() as pw:
     marks=reader.locator('.last-from,.last-to')
     expect(marks).to_have_count(0)
     step()
-    expect(reader.locator('.tile.last-from:nth-child(23)')).to_have_count(1)
-    expect(reader.locator('.tile.last-to:nth-child(58)')).to_have_count(1)
+    expect(reader.locator('.tile.last-from:nth-child(50)')).to_have_count(1)
+    expect(reader.locator('.tile.last-to:nth-child(18)')).to_have_count(1)
+    expect(badge).to_have_attribute('data-badge','!!')
+    import json, urllib.request
+    with urllib.request.urlopen(URL+'/state') as response:
+        nodes=json.load(response)['project']['nodes']
+    key=next(n for n in nodes if n['san']=='Rb6')
+    lines={n['san']:next(m['san'] for m in nodes if m['parent']==n['id'])
+           for n in nodes if n['parent']==key['id']}
+    print(lines)
+    assert lines==dict.fromkeys(['Rc8','Rd8','Re8','Rf8','Rh8'],'Qxb7#') | {
+        'Rg8':'Qxg8#','a5':'Ra6#','a6':'Rxa6#','axb6':'Qa2#'}
     click('Last move on')
     expect(marks).to_have_count(0)
     click('Last move off')

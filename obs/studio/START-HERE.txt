@@ -36,9 +36,9 @@ Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
             11 | Shorts - Chess.com Play + Facecam
 
 Board controls
-The starting puzzle is 1. Qb1!! axb1=Q 2. Ra8#. Last move toggles the yellow
+The starting puzzle is 1. Rb6!! axb6 2. Qa2#. Last move toggles the yellow
 origin and destination squares. If a saved draft opens,
-save your project first and press Promotion puzzle. Qc3 puzzle loads the older challenge. The arrow keys, previous
+save your project first and press Rook sacrifice. Qc3 puzzle loads the older challenge. The arrow keys, previous
 and next buttons, and wheel play editor sounds. Use Sound on to mute.
 Customize move sounds offers per-event choices and local MP3/WAV clips.
 Lichess uses its standard Move and Capture MP3s from GitHub, reusing
