@@ -2,6 +2,10 @@
 
 **[Download ChessKingTattoo 6.1.0 for Windows (x64 ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-Windows.zip?download=1)**
 
+**[Download OBS V604 Gotham Depth 50 collections and Lua scripts](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/Chess-OBS-V604-Gotham-Depth-50.zip?download=1)**
+
+Includes Normal and the reconstructed Live King collection. See the [OBS import steps](obs/v604/README.md).
+
 **[Download the 6.0.0 physical tattoo and stencil kit (ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.0.0-Physical.zip?download=1)**
 
 The live filter starts with the **original red king**. Version 6.1.0 adds automatic local sharing for **Mittens Is Watching** while native OBS receives the full processed video. The game needs the [companion update](MITTENS.md). Once that update is installed, click **Copy Mittens key** in Filter Controls and paste it once in the trusted local game’s camera settings. **Revoke Mittens key** disconnects paired clients.
