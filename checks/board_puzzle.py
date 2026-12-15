@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, str(Path('obs/studio').resolve()))
 from board_server import BoardServer, URL
 
-with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Puzzle.zip'))) as bundle:
+with zipfile.ZipFile(next(Path('downloads').glob('*Studio-Highlights.zip'))) as bundle:
     html = bundle.read(next(p for p in bundle.namelist() if p.endswith('/Files/Board.html')))
 with BoardServer(html), sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True)
@@ -32,6 +32,20 @@ with BoardServer(html), sync_playwright() as pw:
     reader.goto(URL+'/#capture=studio')
     badge=reader.locator('[data-badge]')
     expect(reader.locator('.capture-stage')).to_have_attribute('data-connection-state','connected')
+    marks=reader.locator('.last-from,.last-to')
+    expect(marks).to_have_count(0)
+    step()
+    expect(reader.locator('.tile.last-from:nth-child(26)')).to_have_count(1)
+    expect(reader.locator('.tile.last-to:nth-child(10)')).to_have_count(1)
+    click('Last move on')
+    expect(marks).to_have_count(0)
+    click('Last move off')
+    expect(marks).to_have_count(2)
+    step('ArrowLeft')
+    expect(marks).to_have_count(0)
+    editor.on('dialog',lambda d:d.accept())
+    click('Qc3 puzzle')
+    editor.evaluate('sounds.length=0')
     assert step('ArrowLeft')==0
     assert step()==3
     expect(badge).to_have_attribute('data-badge','!!')

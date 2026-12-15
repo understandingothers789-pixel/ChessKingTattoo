@@ -1,8 +1,8 @@
 # ChessKingTattoo
 
-**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Puzzle (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Puzzle.zip?download=1)**
+**[Download ChessKingTattoo 6.1.0 + OBS V604 Studio Highlights (Windows ZIP)](https://github.com/understandingothers789-pixel/ChessKingTattoo/raw/refs/heads/main/downloads/ChessKingTattoo-6.1.0-OBS-V604-Studio-Highlights.zip?download=1)**
 
-**New in Studio Puzzle** — Play **1. Qc3!! Qxc3 2. Rxb1#** with the arrow keys, toggle move badges, customize move sounds, or use **Copy PGN** to share the active line. If a draft opens, click **Qc3 puzzle**. Both sound presets are original approximations. You can load your own clips.
+**New in Studio Highlights** — Use the arrow keys to play the new two-rook puzzle. Both squares light up after each move. Use **Copy PGN** to share the active line. Toggle **Last move** beside Badges. If a draft opens, click **Rook puzzle**. **Qc3 puzzle** keeps the original challenge available. Both sound presets are original approximations. You can load your own clips.
 
 **First time** — Extract the bundle, run `py -3.12 Start_Studio.py`, import **Import into OBS - Live King.json** and select **Chess Studio V604 Puzzle - Live King**. Keep the folder in place. [Setup and troubleshooting](obs/studio/START-HERE.txt)
 

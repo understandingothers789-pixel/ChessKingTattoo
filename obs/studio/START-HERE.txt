@@ -34,8 +34,9 @@ Vertical    09 | Shorts - OBS Chess Board + Facecam (Aitum Vertical)
             11 | Shorts - Chess.com Play + Facecam
 
 Board controls
-The starting puzzle is 1. Qc3!! Qxc3 2. Rxb1#. If a saved draft opens,
-save your project first and press Qc3 puzzle. The arrow keys, previous
+The starting puzzle is the two-rook mate. Last move toggles the yellow
+origin and destination squares. If a saved draft opens,
+save your project first and press Rook puzzle. Qc3 puzzle loads the older challenge. The arrow keys, previous
 and next buttons, and wheel play editor sounds. Use Sound on to mute.
 Customize move sounds offers per-event choices and local MP3/WAV clips.
 The presets are original approximations. Checkmate overrides check,

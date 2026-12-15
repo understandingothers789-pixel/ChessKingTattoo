@@ -12,7 +12,7 @@ index 0070404..2570e0f 100644
  <style>${style}</style>
  </head>
 diff --git a/obs-board/src/App.tsx b/obs-board/src/App.tsx
-index 75295ac..93f3a50 100644
+index 75295ac..1c13753 100644
 --- a/obs-board/src/App.tsx
 +++ b/obs-board/src/App.tsx
 @@ -1,3 +1,4 @@
@@ -20,10 +20,18 @@ index 75295ac..93f3a50 100644
  import React, {
    memo,
    useCallback,
-@@ -155,6 +156,14 @@ function timedPuzzle() {
+@@ -155,6 +156,22 @@ function timedPuzzle() {
    return p;
  }
 
++function ladderPuzzle() {
++  return newFromPgn(`[Event "White to move · Mate in two"]
++[SetUp "1"]
++[FEN "8/6k1/R7/1R6/8/8/8/4K3 w - - 0 1"]
++
++1. Rb7+ Kg8 (1... Kf8 2. Ra8#) (1... Kh8 2. Ra8#) 2. Ra8# 1-0`);
++}
++
 +function queenPuzzle() {
 +  return newFromPgn(`[Event "Mate in Two"]
 +[SetUp "1"]
@@ -35,7 +43,7 @@ index 75295ac..93f3a50 100644
  function example() {
    const p = knightFork();
    const first = p.nodes[1];
-@@ -266,6 +275,25 @@ const LiveBoard = memo(function LiveBoard({
+@@ -266,6 +283,25 @@ const LiveBoard = memo(function LiveBoard({
    );
  });
 
@@ -61,7 +69,7 @@ index 75295ac..93f3a50 100644
  function Capture({ session }: { session: string }) {
    const [display, setDisplay] = useState<Display | null>(null);
    const [connection, setConnection] = useState<
-@@ -284,6 +312,41 @@ function Capture({ session }: { session: string }) {
+@@ -284,6 +320,41 @@ function Capture({ session }: { session: string }) {
      let missed = 0;
      document.title = "OBS Chess Board — Capture";
      document.body.classList.add("capture");
@@ -103,7 +111,7 @@ index 75295ac..93f3a50 100644
      const receiver = (event: MessageEvent) => {
        if (event.source !== window.opener || event.data?.session !== session)
          return;
-@@ -345,7 +408,7 @@ function Capture({ session }: { session: string }) {
+@@ -345,7 +416,7 @@ function Capture({ session }: { session: string }) {
                : undefined
            }
          />
@@ -112,16 +120,16 @@ index 75295ac..93f3a50 100644
          <p role="status" className="capture-message">
            {connection === "disconnected"
              ? "Capture disconnected. Reopen it from the board editor."
-@@ -416,7 +479,7 @@ function useStableAction<Args extends unknown[], Result>(
+@@ -416,7 +487,7 @@ function useStableAction<Args extends unknown[], Result>(
  }
 
  function Editor() {
 -  const [project, setProject] = useState(example);
-+  const [project, setProject] = useState(queenPuzzle);
++  const [project, setProject] = useState(ladderPuzzle);
    const projectRef = useRef(project);
    const [past, setPast] = useState<Project[]>([]);
    const [future, setFuture] = useState<Project[]>([]);
-@@ -633,7 +696,33 @@ function Editor() {
+@@ -633,7 +704,33 @@ function Editor() {
        window.removeEventListener("message", onCaptureMessage);
      };
    }, []);
@@ -155,7 +163,7 @@ index 75295ac..93f3a50 100644
      const current = capture.current;
      if (current?.ready && !current.window.closed) {
        current.window.focus();
-@@ -842,6 +931,7 @@ function Editor() {
+@@ -842,6 +939,7 @@ function Editor() {
        currentLine[
          Math.max(0, Math.min(currentLine.length - 1, position + direction))
        ];
@@ -163,7 +171,7 @@ index 75295ac..93f3a50 100644
      if (next.id !== shown || transport) select(next.id);
    }
    function play(
-@@ -942,6 +1032,7 @@ function Editor() {
+@@ -942,6 +1040,7 @@ function Editor() {
      const old = node.id;
      edit((draft) => {
        const result = appendMove(draft, old, input);
@@ -171,7 +179,7 @@ index 75295ac..93f3a50 100644
        const existingPath = pathTo(draft).some((item) => item.id === result.id);
        if (!existingPath) draft.line = continuation(draft, result.id);
        draft.selected = result.id;
-@@ -1368,7 +1459,7 @@ function Editor() {
+@@ -1368,7 +1467,7 @@ function Editor() {
              Save project
            </button>
            <button className="primary" onClick={openCapture}>
@@ -180,7 +188,7 @@ index 75295ac..93f3a50 100644
                ? "Focus capture view"
                : reconnecting
                  ? "Reconnect capture"
-@@ -1565,7 +1656,7 @@ function Editor() {
+@@ -1565,7 +1664,7 @@ function Editor() {
                    reset(example(), "Loaded the knight fork example.", true)
                  }
                >
@@ -189,7 +197,7 @@ index 75295ac..93f3a50 100644
                </button>
                <button
                  className="shorts-open"
-@@ -1651,6 +1742,16 @@ function Editor() {
+@@ -1651,6 +1750,16 @@ function Editor() {
                  Redo
                </button>
                <button onClick={() => void copyFen()}>Copy FEN</button>
@@ -206,14 +214,18 @@ index 75295ac..93f3a50 100644
                <button
                  disabled={line.length < 2}
                  onClick={() =>
-@@ -1663,6 +1764,17 @@ function Editor() {
+@@ -1663,6 +1772,21 @@ function Editor() {
                >
                  Export PGN
                </button>
++              <button onClick={() => reset(ladderPuzzle(), "Loaded the two-rook puzzle.", true)}>Rook puzzle</button>
 +              <button onClick={() => reset(queenPuzzle(), "Loaded the Qc3 puzzle.", true)}>Qc3 puzzle</button>
 +            </div>
 +            <MoveAudio />
 +            <div className="button-row move-grade" aria-label="Move annotations">
++              <button aria-pressed={!project.style.hideLastMove} onClick={() => style("hideLastMove", !project.style.hideLastMove)}>
++                Last move {project.style.hideLastMove ? "off" : "on"}
++              </button>
 +              <button aria-pressed={!project.style.hideGrades} onClick={() => style("hideGrades", !project.style.hideGrades)}>
 +                Badges {project.style.hideGrades ? "off" : "on"}
 +              </button>
@@ -224,7 +236,7 @@ index 75295ac..93f3a50 100644
              </div>
            </section>
            <div className="tab-row" role="group" aria-label="Editor panel">
-@@ -1838,7 +1950,7 @@ function Editor() {
+@@ -1838,7 +1962,7 @@ function Editor() {
        </main>
        {dialog === "copy-fen" && (
          <Dialog
@@ -233,7 +245,7 @@ index 75295ac..93f3a50 100644
            close={() => setDialog(null)}
            onOpen={(dialog) => {
              const field = dialog.querySelector("textarea");
-@@ -1848,7 +1960,7 @@ function Editor() {
+@@ -1848,7 +1972,7 @@ function Editor() {
          >
            <p>Copy the selected text with Ctrl+C or ⌘C.</p>
            <label>
@@ -243,10 +255,18 @@ index 75295ac..93f3a50 100644
            </label>
          </Dialog>
 diff --git a/obs-board/src/Board.tsx b/obs-board/src/Board.tsx
-index 758209c..980bf54 100644
+index 758209c..6c52f7a 100644
 --- a/obs-board/src/Board.tsx
 +++ b/obs-board/src/Board.tsx
-@@ -616,7 +616,7 @@ export function Board({
+@@ -600,6 +600,7 @@ export function Board({
+     >
+       <div className="board-stage" style={{ transform: `scale(${camera})` }}>
+         <BoardGrid
++          lastMove={project.style.hideLastMove ? null : travelling ? animated?.move : current.move}
+           black={black}
+           coordinates={project.style.coordinates}
+           interactive={interactive}
+@@ -616,7 +617,7 @@ export function Board({
              aria-hidden="true"
              className="board-accent board-accent-under"
            >
@@ -255,7 +275,7 @@ index 758209c..980bf54 100644
                [moving.from, moving.to].map((square) => {
                  const [x, y] = positionOf(square);
                  return (
-@@ -816,7 +816,7 @@ export function Board({
+@@ -816,7 +817,7 @@ export function Board({
                  color={tint}
                />
              )}
@@ -264,7 +284,7 @@ index 758209c..980bf54 100644
                <MoveBadge
                  badge={fx.badge}
                  at={positionOf(moving.to)}
-@@ -825,6 +825,11 @@ export function Board({
+@@ -825,6 +826,11 @@ export function Board({
              )}
            </svg>
          )}
@@ -276,6 +296,30 @@ index 758209c..980bf54 100644
          {showBounds && overlays.some((entry) => entry.mode === "spill") && (
            <div className="overlay-capture-guide" aria-hidden="true" />
          )}
+@@ -946,6 +952,7 @@ const BoardPiece = memo(function BoardPiece({
+ });
+
+ const BoardGrid = memo(function BoardGrid({
++  lastMove,
+   black,
+   coordinates,
+   interactive,
+@@ -955,6 +962,7 @@ const BoardGrid = memo(function BoardGrid({
+   pickAnchor,
+   onBoard,
+ }: {
++  lastMove?: Node["move"];
+   black: boolean;
+   coordinates: boolean;
+   interactive?: boolean;
+@@ -1020,6 +1028,7 @@ const BoardGrid = memo(function BoardGrid({
+         const square = pointSquare(file, rank, black);
+         const className = [
+           "tile",
++          lastMove?.from === square ? "last-from" : lastMove?.to === square ? "last-to" : "",
+           (file + rank) % 2 ? "dark" : "light",
+           selected === square ? "selected" : "",
+           legal.includes(square) ? "legal" : "",
 diff --git a/obs-board/src/MoveAudio.tsx b/obs-board/src/MoveAudio.tsx
 new file mode 100644
 index 0000000..c8d0a4a
@@ -412,18 +456,19 @@ index 4216900..aea3557 100644
          <span className="shorts-dot" aria-hidden="true">
            ✦
 diff --git a/obs-board/src/model.ts b/obs-board/src/model.ts
-index 98ba8ab..0a60d2d 100644
+index 98ba8ab..a693af3 100644
 --- a/obs-board/src/model.ts
 +++ b/obs-board/src/model.ts
-@@ -210,6 +210,7 @@ export const boardFinishes = ["Flat", "Satin", "Woodgrain", "Beveled", "Pillow",
+@@ -210,6 +210,8 @@ export const boardFinishes = ["Flat", "Satin", "Woodgrain", "Beveled", "Pillow",
  export const styleSchema = z.object({
    light: color,
    dark: color,
++  hideLastMove: z.boolean().optional(),
 +  hideGrades: z.boolean().optional(),
    orientation: z.enum(["white", "black"]),
    coordinates: z.boolean(),
    pieceSet,
-@@ -222,6 +223,7 @@ const nodeSchema = z.object({
+@@ -222,6 +224,7 @@ const nodeSchema = z.object({
    id,
    parent: id.nullable(),
    fen: z.string().max(150),
@@ -431,7 +476,7 @@ index 98ba8ab..0a60d2d 100644
    san: z.string().max(20),
    move: moveInput.nullable(),
    marks: z.array(markSchema).max(100),
-@@ -459,6 +461,11 @@ export function newFromPgn(pgn: string) {
+@@ -459,6 +462,11 @@ export function newFromPgn(pgn: string) {
          throw Error("Import up to 999 half-moves across all PGN variations.");
        const played = game.move(next.move);
        const node = moveNode(parent, played);
@@ -443,7 +488,7 @@ index 98ba8ab..0a60d2d 100644
        project.nodes.push(node);
        if (onMainLine) project.line = node.id;
        addLine(next, node.id, onMainLine);
-@@ -466,6 +473,15 @@ export function newFromPgn(pgn: string) {
+@@ -466,6 +474,15 @@ export function newFromPgn(pgn: string) {
      }
    };
    addLine(root, project.root, true);
@@ -459,7 +504,7 @@ index 98ba8ab..0a60d2d 100644
    return project;
  }
 
-@@ -527,7 +543,13 @@ export function exportPgn(p: Project) {
+@@ -527,7 +544,13 @@ export function exportPgn(p: Project) {
    const game = new Chess(root.fen);
    game.setHeader("Event", p.title.replace(/[\r\n"\\]/g, " "));
    for (const node of line) if (node.move) game.move(node.move);
@@ -475,10 +520,10 @@ index 98ba8ab..0a60d2d 100644
 
  export function beforeHold(node: Node) {
 diff --git a/obs-board/src/styles.css b/obs-board/src/styles.css
-index 96f3144..bd7ab47 100644
+index 96f3144..0fdee65 100644
 --- a/obs-board/src/styles.css
 +++ b/obs-board/src/styles.css
-@@ -1434,3 +1434,12 @@ dialog > * + * {
+@@ -1434,3 +1434,22 @@ dialog > * + * {
      flex-wrap: wrap;
    }
  }
@@ -491,3 +536,13 @@ index 96f3144..bd7ab47 100644
 +.sound-row input[hidden] { display:none; }
 +.move-grade { padding-top:.55rem; }
 +.move-grade button { font-weight:800; min-width:2rem; }
++
++.tile.last-from::before, .tile.last-to::before {
++  content: "";
++  position: absolute;
++  inset: 0;
++  pointer-events: none;
++  background: #ffdf215e;
++}
++.tile.last-to::before { background: #ffdf2191; }
++.tile.selected::before { inset: 3px; }
